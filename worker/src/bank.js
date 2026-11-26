@@ -40,9 +40,10 @@
  * The bank routes need header X-Runway-Key. A cron syncs every code four times a day,
  * the most banks allow without the person present.
  *
- * A connection tells the phones that asked for alerts three things, each once (`told`
- * on the connection; connecting again makes a new one): its access ends within a
- * week, its access has ended, its sync failed. Never between 22:00 and 07:00 in the
+ * A connection tells the phones that asked for alerts three things (`told` on the
+ * connection; connecting again makes a new one): its access ends within a week and
+ * its access has ended, each once, and its sync failed twice in a row, once per run
+ * of failures (`fails`; a sync that works starts over). Never between 22:00 and 07:00 in the
  * Netherlands (it waits for the next sync).
  */
 
@@ -295,6 +296,7 @@ async function fetchAll(env, uid, dateFrom, psu) {
 }
 
 const SOON_DAYS = 7;
+const FAILS_BEFORE_ALERT = 2;
 
 // What a connection has to say that it has not said yet, as it stands at `nowMs`.
 export function consentNotes(conn, nowMs) {
@@ -305,7 +307,9 @@ export function consentNotes(conn, nowMs) {
     return told.expired ? [] : [{ key: 'expired', text: `${bank} access has ended. Reconnect to sync again.` }];
   }
   const out = [];
-  if (conn.status === 'error' && !told.error) {
+  // One failed sync can be a blip: it is said when the next one fails too, once per
+  // run of failures (a sync that works clears `fails` and `told.error`).
+  if (conn.status === 'error' && conn.fails >= FAILS_BEFORE_ALERT && !told.error) {
     out.push({ key: 'error', text: `${bank} sync failed. Balances and payments may be behind.` });
   }
   if (end - nowMs <= SOON_DAYS * 86400000 && !told.soon) {
@@ -390,10 +394,17 @@ export async function syncCode(env, code, { psu } = {}) {
     if (failed) {
       conn.status = failed.kind === 'consent_expired' ? 'expired' : 'error';
       conn.err = failed.kind;
+      conn.fails = (conn.fails || 0) + 1;
       errors.push({ bank: conn.bank, kind: failed.kind, detail: failed.detail });
     } else {
       conn.status = 'ok';
       delete conn.err;
+      // It works again: the next run of failed syncs is a new one, and may be said.
+      delete conn.fails;
+      if (conn.told && conn.told.error) {
+        const { error, ...rest } = conn.told;
+        conn.told = rest;
+      }
       conn.synced = now;
     }
   }

@@ -37,14 +37,17 @@ test('access ended: one alert, also when the week-before alert went, and no "end
   assert.deepEqual(keys(conn({ status: 'expired', until: until(-1), told: { expired: '2026-11-25' } }), NOW + 30 * DAY), []);
 });
 
-test('sync failed: one alert per connection, apart from the other two', () => {
-  assert.deepEqual(consentNotes(conn({ status: 'error', err: 'bad_response', until: until(40) }), NOW),
+test('sync failed: said when two in a row failed, once per run of failures, apart from the other two', () => {
+  // One failed sync can be a blip: nothing yet.
+  assert.deepEqual(keys(conn({ status: 'error', err: 'bad_response', fails: 1, until: until(40) })), []);
+  assert.deepEqual(keys(conn({ status: 'error', err: 'bad_response', until: until(40) })), []);
+  assert.deepEqual(consentNotes(conn({ status: 'error', err: 'bad_response', fails: 2, until: until(40) }), NOW),
     [{ key: 'error', text: 'ABN AMRO sync failed. Balances and payments may be behind.' }]);
-  assert.deepEqual(keys(conn({ status: 'error', until: until(40), told: { error: '2026-11-20' } })), []);
-  assert.deepEqual(keys(conn({ status: 'error', until: until(5) })), ['error', 'soon']);
+  assert.deepEqual(keys(conn({ status: 'error', fails: 9, until: until(40), told: { error: '2026-11-20' } })), []);
+  assert.deepEqual(keys(conn({ status: 'error', fails: 2, until: until(5) })), ['error', 'soon']);
   // An earlier failed sync does not use up the alert that access has ended.
   assert.deepEqual(keys(conn({ status: 'expired', until: until(-1), told: { error: '2026-11-20', soon: '2026-11-18' } })), ['expired']);
-  assert.deepEqual(consentNotes(conn({ bank: '', status: 'error' }), NOW)[0].text, 'The bank sync failed. Balances and payments may be behind.');
+  assert.deepEqual(consentNotes(conn({ bank: '', status: 'error', fails: 2 }), NOW)[0].text, 'The bank sync failed. Balances and payments may be behind.');
 });
 
 test('sending: only to phones that asked, not at night, and said once a phone took it', async () => {
@@ -87,7 +90,7 @@ test('sending: only to phones that asked, not at night, and said once a phone to
 });
 
 // The whole pass, against a made-up bank, with the clock held at 11:15.
-test('sync: the first failed pass alerts once; access refused by the bank alerts once; both are kept with the connection', async (t) => {
+test('sync: two failed passes in a row alert once; a blip does not; a new run of failures does; access refused alerts once', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const plan = { people: { owner: 'Sam' }, asOf: '2026-09-01', flex: [] };
   const kv = fakeKV({ [`plan:${CODE}`]: plan, [`bank:${CODE}`]: { conns: [conn({ until: until(40) })], rev: 1 } });
@@ -97,29 +100,47 @@ test('sync: the first failed pass alerts once; access refused by the bank alerts
   const good = (path) => (path.endsWith('/balances') ? [200, { balances: [] }] : [200, { transactions: [] }]);
   const told = () => kv.doc(`bank:${CODE}`).conns[0].told;
   try {
+    const down = () => [500, { message: 'down' }];
     await syncCode(env, CODE);
-    assert.equal(net.pushes, 1, 'sync failed');
+    assert.equal(net.pushes, 0, 'one failed sync can be a blip');
+    assert.equal(kv.doc(`bank:${CODE}`).conns[0].fails, 1);
+    await syncCode(env, CODE);
+    assert.equal(net.pushes, 1, 'the second in a row is said');
     assert.deepEqual(told(), { error: '2026-11-25' });
     await syncCode(env, CODE);
-    assert.equal(net.pushes, 1);
+    await syncCode(env, CODE);
+    assert.equal(net.pushes, 1, 'and only once while it stays down');
 
-    // It works again, then fails again: this connection has had its one alert.
+    // It works again: the count and the said mark are cleared.
     answer = good;
     await syncCode(env, CODE);
     assert.equal(kv.doc(`bank:${CODE}`).conns[0].status, 'ok');
-    answer = () => [500, { message: 'down' }];
+    assert.equal(kv.doc(`bank:${CODE}`).conns[0].fails, undefined);
+    assert.deepEqual(told(), {});
+
+    // A blip (one failure, then fine) says nothing.
+    answer = down;
+    await syncCode(env, CODE);
+    answer = good;
     await syncCode(env, CODE);
     assert.equal(net.pushes, 1);
+
+    // A new run of failures is said again, once.
+    answer = down;
+    await syncCode(env, CODE);
+    await syncCode(env, CODE);
+    await syncCode(env, CODE);
+    assert.equal(net.pushes, 2, 'a second outage');
 
     // The bank refuses the consent (422): access has ended.
     answer = () => [422, { message: 'consent expired' }];
     await syncCode(env, CODE);
     assert.equal(kv.doc(`bank:${CODE}`).conns[0].status, 'expired');
-    assert.equal(net.pushes, 2, 'access ended');
+    assert.equal(net.pushes, 3, 'access ended');
     assert.deepEqual(told(), { error: '2026-11-25', expired: '2026-11-25' });
     await syncCode(env, CODE);
     await syncCode(env, CODE);
-    assert.equal(net.pushes, 2);
+    assert.equal(net.pushes, 3);
   } finally { net.restore(); }
 });
 
