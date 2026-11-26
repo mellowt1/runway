@@ -6,6 +6,8 @@
 <title>Runway</title>
 <meta name="description" content="What is left this month, the forecast, the bank, the tasks, and questions for MOTHER.">
 <meta name="theme-color" content="#07130c">
+<!-- The release number: the same one as VERSION in sw.js, raised together (see sw.js). -->
+<meta name="runway-version" content="1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -864,6 +866,8 @@ details p{font:400 21px/1.2 var(--serif)}
 var $ = function(id){ return document.getElementById(id); };
 var qs = new URLSearchParams(location.search);
 var API = (qs.get('api') || 'https://runway.paul-o-a04.workers.dev').replace(/\/+$/, '');
+/* This page's release number, the one sw.js carries too. */
+var VERSION = (document.querySelector('meta[name="runway-version"]') || {}).content || '';
 
 var store = {
   get: function(k){ try { return JSON.parse(localStorage.getItem(k)); } catch(e){ return null; } },
@@ -1737,21 +1741,32 @@ function renderSpends(){ if (PLAN && S) render(); }
 function sendStatus(){
   var n = OUTBOX.length;
   if (refused) return { warn:true, text: refused === 1 ? 'One spend was refused and not saved.' : refused + ' spends were refused and not saved.' };
-  if (!n) return null;
+  if (!n) return unreached ? { warn:true, text:'Could not reach the plan · will retry' } : null;
   if (sending && !sendFailed) return { warn:false, text:'saving…' };
   return { warn:true, text: (n === 1 ? '1 change' : n + ' changes') + ' not sent yet · will retry' };
 }
 
+/* True while what is on screen is the phone's own copy because the Worker could not
+   be reached; the status line under the figure says so until a read works again. */
+var unreached = false;
 async function pull(){
-  var res = await fetch(API + '/api/plan/' + CODE, { cache:'no-store' });
-  if (!res.ok) throw new Error(res.status === 404 ? 'no plan for this code' : 'could not reach the plan');
-  return res.json();
+  var res;
+  try { res = await fetch(API + '/api/plan/' + CODE, { cache:'no-store' }); }
+  catch(e){ unreached = true; throw new Error('could not reach the plan'); }
+  if (!res.ok){
+    if (res.status !== 404) unreached = true;
+    throw new Error(res.status === 404 ? 'no plan for this code' : 'could not reach the plan');
+  }
+  var data = await res.json();
+  unreached = false;
+  return data;
 }
 
 async function poll(){
   if (document.hidden) return;
   if (OUTBOX.length) await flush();
   if (dirty || taskBusy || askBusy) return;
+  var was = unreached;
   try {
     var data = await pull();
     var bankMoved = false;
@@ -1760,7 +1775,7 @@ async function poll(){
       if (bankKey && data.bank.rev !== BANKREV){ BANKREV = data.bank.rev; bankMoved = await pullBank(); }
     }
     /* The Worker sends one rev per document as sig; the sum alone can come round to a value already seen. */
-    if (data.sig ? data.sig === REMOTE.sig : (data.rev||0) === REMOTE.rev){ if (bankMoved){ render(); renderSheet(); } return; }
+    if (data.sig ? data.sig === REMOTE.sig : (data.rev||0) === REMOTE.rev){ if (bankMoved){ render(); renderSheet(); } else if (was) render(); return; }
     var keepPage = page;
     var newTask = taskNews(data.tasks || []);
     var newAsk = askNews(data.asks || []);
@@ -1770,7 +1785,7 @@ async function poll(){
     render();
     motherCheck();
     recalcCheck();
-  } catch(e){ /* stay on what we have */ }
+  } catch(e){ /* stay on what we have, and say so once */ if (!was && unreached) render(); }
 }
 
 function push(){
@@ -3122,7 +3137,7 @@ var SFX = (function(){
      made the audio context, so the boot can play straight away. */
   function fetchSprite(){
     if (!raw && on){
-      raw = fetch('sounds/mother.wav').then(function(r){ if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
+      raw = fetch('sounds/mother.wav?v=' + VERSION).then(function(r){ if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
       raw.catch(function(){ raw = null; });
     }
     return raw;
@@ -5693,6 +5708,7 @@ async function start(){
     go(location.hash.slice(1) || 'today', false);
   } catch(err){
     if (!PLAN) return showBoot(String(err.message || err));
+    render();   // the phone's own copy is on screen: the status line says the plan was not reached
   }
 
   if (OUTBOX.length) flush();
