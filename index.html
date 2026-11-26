@@ -3234,18 +3234,36 @@ var SFX = (function(){
   var LEVEL = { boot:0.16, hum:0.035, sheet:0.16, screen:0.16, key:0.12, ok:0.14, no:0.14, incoming:0.14, alert:0.15, close:0.12, erase:0.13,
     sync:0.12, wipe:0.13, tick:0.13, digit:0.12 };
   var raw = null, clips = null, decoding = false, booted = false, hum = null, hold = 0, alerted = false, wantAlert = false;
-  /* The sprite is fetched as the page loads, and decoded once the first tap has
-     made the audio context, so the boot can play straight away. */
+  /* The sprite is 880 KB and no part of opening the app. It is asked for once the
+     page has loaded and the browser has nothing better to do, at low priority, and
+     (where there is a service worker) once that is in charge, so it is kept on the
+     phone and not fetched again. A first tap that comes sooner asks for it right
+     then, through load(). It is decoded once the first tap has made the audio
+     context; until it is in, the core sounds are made in Web Audio. */
   function fetchSprite(){
     /* Not once a newer release is in charge and this page waits to reload: the
        sprite it would get could be the newer one, cut at other places. */
     if (!raw && on && !stale){
-      raw = fetch('sounds/mother.wav?v=' + VERSION).then(function(r){ if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
+      raw = fetch('sounds/mother.wav?v=' + VERSION, { priority:'low' }).then(function(r){ if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
       raw.catch(function(){ raw = null; });
     }
     return raw;
   }
-  fetchSprite();
+  /* Resolves once a service worker is in charge of this page (it keeps the sprite),
+     after 5 s without one, or at once where there is none to wait for. */
+  function spriteKept(){
+    var sw = 'serviceWorker' in navigator && location.protocol === 'https:' ? navigator.serviceWorker : null;
+    if (!sw || sw.controller) return Promise.resolve();
+    return new Promise(function(ok){
+      var t = setTimeout(ok, 5000);
+      sw.addEventListener('controllerchange', function(){ clearTimeout(t); ok(); }, { once:true });
+    });
+  }
+  function spriteLater(){
+    var go = function(){ spriteKept().then(function(){ fetchSprite(); }); };
+    if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 4000 }); else setTimeout(go, 1500);
+  }
+  if (document.readyState === 'complete') spriteLater(); else window.addEventListener('load', spriteLater, { once:true });
   function load(){
     if (clips || decoding || !fetchSprite()) return;
     decoding = true;

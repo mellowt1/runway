@@ -74,6 +74,9 @@ test('every file the service worker keeps is in the repo, and the sprite is aske
   assert.deepEqual(files, ['manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png']);
   for (const f of files.concat(['sounds/mother.wav'])) assert.ok(fs.existsSync(new URL('../' + f, import.meta.url)), f);
   assert.ok(HTML.includes("'sounds/mother.wav?v=' + VERSION"), 'the page asks for the sprite of its own version');
+  // 884 KB of sound is no part of opening the app: asked for after load, when idle, never as the script runs.
+  assert.ok(!/^\s*fetchSprite\(\);\s*$/m.test(HTML), 'the sprite is not fetched as the script runs');
+  assert.ok(HTML.includes("window.addEventListener('load', spriteLater, { once:true })"), 'it is asked for once the page has loaded');
   assert.ok(HTML.includes(`href="${FONT_CSS}"`), 'the font stylesheet the worker keeps is the one the page links');
 });
 
