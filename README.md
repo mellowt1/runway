@@ -35,7 +35,7 @@ Optional. Once connected, Runway reads the balance and booked payments of the re
    npx wrangler secret put EB_APP_ID
    npx wrangler secret put EB_PRIVATE_KEY     (paste the whole .pem)
    ```
-3. Deploy the Worker (`npx wrangler deploy`; a push does not deploy it), then open Runway, Today → Connect the bank.
+3. Deploy the Worker (`npm run ship`; a push does not deploy it), then open Runway, Today → Connect the bank.
 
 ## The link
 
@@ -48,7 +48,7 @@ https://mellowt1.github.io/runway/?c=<code>&me=<first name>
 ## Setting it up
 
 1. **KV** — Cloudflare dashboard → Workers & Pages → KV → Create, call it `RUNWAY`, and paste its id into `wrangler.toml` at the repo root.
-2. **Worker** — run `npm install` once (the Worker bundles the Anthropic SDK and zod), then deploy with git-connected Workers Builds (root directory `/`, deploy command `npx wrangler deploy`) or by running `npx wrangler deploy` in the repo root. `wrangler.toml` sits at the root and points at `worker/src/worker.js`, so the site and the Worker deploy from the same place. Set one secret:
+2. **Worker** — run `npm install` once (the Worker bundles the Anthropic SDK and zod), then deploy with git-connected Workers Builds (root directory `/`, deploy command `npx wrangler deploy`) or by running `npm run ship` in the repo root (see Tests and deploying). `wrangler.toml` sits at the root and points at `worker/src/worker.js`, so the site and the Worker deploy from the same place. Set one secret:
    ```
    npx wrangler secret put ADMIN_TOKEN
    ```
@@ -80,6 +80,15 @@ See `seed.example.json`. A few fields carry weight:
 ## A note on the figures
 
 Negative balances are never the headline and are never red. The forecast leads with where the money ends up, and the months below zero are drawn as a bridged stretch with the name of whoever covers them. The real figures stay visible in the month list, in grey. That is deliberate — see the `bridge` field.
+
+## Tests and deploying
+
+```
+npm test        the tests in test/, on this machine only: no bank, no push service, no live KV
+npm run ship    npm test, and only when every test passes: npx wrangler deploy
+```
+
+There is no CI, and the Worker is deployed by hand, so `npm run ship` is the gate: a failing test stops it before anything is deployed. Use it instead of `npx wrangler deploy`. The page is not part of it: GitHub Pages serves `index.html` and `sw.js` from `main` on every push.
 
 ## Local
 
