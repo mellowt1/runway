@@ -876,6 +876,29 @@ var store = {
 
 function normCode(v){ return String(v||'').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,16); }
 
+/* Every request to the Worker has a limit, so nothing on screen waits forever.
+   T_READ: a read of the plan or the bank's stored payments (KV only).
+   T_WRITE: a write (KV, and for a task or a question the alert to the other phone).
+   T_BANK: a call where the Worker asks Enable Banking once (the list of banks,
+     starting a connection, disconnecting): the Worker gives the bank 25 s (eb.js).
+   The sync asks the bank twice per account, 25 s each at worst: see syncLimit(). */
+var T_READ = 15000, T_WRITE = 30000, T_BANK = 40000;
+/* fetch with a limit over the whole answer, its body included. Gives { ok, status,
+   json() }; throws when the network fails or the limit passes, and in both cases
+   nobody knows whether a write landed: see look(). */
+function apiFetch(path, opts, ms){
+  var ac = typeof AbortController === 'function' ? new AbortController() : null;
+  var o = Object.assign({}, opts || {});
+  if (ac) o.signal = ac.signal;
+  var timer = setTimeout(function(){ if (ac) ac.abort(); }, ms || T_READ);
+  return fetch(API + path, o).then(function(res){
+    return res.text().then(function(text){
+      clearTimeout(timer);
+      return { ok: res.ok, status: res.status, json: function(){ return new Promise(function(ok){ ok(JSON.parse(text)); }); } };
+    });
+  }).catch(function(e){ clearTimeout(timer); throw e; });
+}
+
 var CODE = normCode(qs.get('c') || (location.hash.match(/c=([a-z0-9]+)/i)||[])[1] || store.get('runway-code'));
 var ME = String(qs.get('me') || store.get('runway-me') || '').replace(/[^\p{L}\p{N} .'-]/gu,'').trim().slice(0,24);
 if (qs.get('me')) store.set('runway-me', ME);
@@ -1496,6 +1519,12 @@ async function clerkAnswer(v){
   var r = null;
   try { r = await bankFetch('/api/clerk/' + CODE + '/answer', { method:'POST', body: { by: ME || null, id: clerkId, idx: v === 'leave' ? null : Number(v) } }); }
   catch(e){ r = null; }
+  /* No answer: read the bank again. The question closed with this answer, by this
+     person, means it was saved. */
+  if (!r && (await pullBank())){
+    var cq = clerkQs().filter(function(x){ return x.id === clerkId; })[0], want = v === 'leave' ? 'left' : 'answered';
+    if (cq && cq.status === want && (v === 'leave' || cq.chose === Number(v)) && (cq.by || null) === (ME || null)) r = { ok:true, status:200, data:null };
+  }
   clerkBusy = false;
   if (r && r.ok){
     if (v === 'leave') SFX.close(); else SFX.ok();
@@ -1706,14 +1735,14 @@ async function flush(){
     var op = OUTBOX[0], res = null;
     try {
       res = op.op === 'put'
-        ? await fetch(API + '/api/spend/' + CODE, {
+        ? await apiFetch('/api/spend/' + CODE, {
             method:'POST', headers:{'Content-Type':'application/json'},
             body: JSON.stringify({ by: op.by, spend: { id:op.spend.id, d:op.spend.d, cat:op.spend.cat, dir:op.spend.dir, amt:op.spend.amt, note:op.spend.note || '' } })
-          })
-        : await fetch(API + '/api/spend/' + CODE + '/' + op.id, {
+          }, T_WRITE)
+        : await apiFetch('/api/spend/' + CODE + '/' + op.id, {
             method:'DELETE', headers:{'Content-Type':'application/json'},
             body: JSON.stringify({ by: ME || null })
-          });
+          }, T_WRITE);
     } catch(e){ res = null; }
     if (!res || res.status >= 500 || res.status === 429){ sendFailed = true; break; }
     var out = res.ok ? await res.json().catch(function(){ return null; }) : null;
@@ -1751,7 +1780,7 @@ function sendStatus(){
 var unreached = false;
 async function pull(){
   var res;
-  try { res = await fetch(API + '/api/plan/' + CODE, { cache:'no-store' }); }
+  try { res = await apiFetch('/api/plan/' + CODE, { cache:'no-store' }, T_READ); }
   catch(e){ unreached = true; throw new Error('could not reach the plan'); }
   if (!res.ok){
     if (res.status !== 404) unreached = true;
@@ -1799,9 +1828,9 @@ function push(){
     PLAN.flex.forEach(function(f){ body.state[f.id] = S[f.id]; });
     (PLAN.extras||[]).forEach(function(e){ body.state[e.id] = S[e.id]; });
     try {
-      var res = await fetch(API + '/api/state/' + CODE, {
+      var res = await apiFetch('/api/state/' + CODE, {
         method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
-      });
+      }, T_WRITE);
       if (res.ok){
         var out = await res.json();
         REMOTE = { rev: out.rev, sig: null, by: ME || null, updated: out.updated };
@@ -1817,10 +1846,10 @@ async function resetAll(){
   S = Object.assign({}, BASE, { tasks: S.tasks });
   render();
   try {
-    var res = await fetch(API + '/api/state/' + CODE, {
+    var res = await apiFetch('/api/state/' + CODE, {
       method:'DELETE', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ by: ME || null })
-    });
+    }, T_WRITE);
     if (res.ok){ var out = await res.json(); REMOTE = { rev: out.rev, sig: null, by: ME||null, updated: out.updated }; }
   } catch(e){}
   renderLive();
@@ -1863,14 +1892,57 @@ function bankCacheName(){ return 'runway-bank-' + CODE; }
 function seenName(){ return 'runway-seen-' + CODE; }
 function hasBank(){ return !!(BANK && BANK.conns && BANK.conns.length); }
 
+/* How long a sync may take: the Worker asks the bank for each account's balance and
+   then its payments, one after the other, and gives each call 25 s (worker/src/eb.js).
+   Two calls an account, and 15 s for the Worker's own reading and writing. */
+function syncLimit(bank){
+  var n = 0;
+  ((bank && bank.conns) || []).forEach(function(c){ n += (c.accounts || []).length; });
+  return Math.max(1, n) * 2 * 25000 + 15000;
+}
+/* No answer came to a write (the limit passed, or the connection dropped): it may
+   have landed all the same. look() reads the plan again, without putting it on
+   screen; the *Landed functions say whether the write is in what came back. A write
+   that is there counts as saved; one that is not lands in its usual "did not save",
+   and sending it again is safe: the Worker keys every one of them by id. */
+function look(){ return pull().catch(function(){ return null; }); }
+function taskLanded(d, id, old, me){
+  var k = ((d && d.tasks) || []).filter(function(x){ return x && x.id === id; })[0];
+  if (!k) return null;
+  return !old || (k.updAt !== old.updAt && (k.upd || null) === (me || null)) ? k : null;
+}
+function askLanded(d, id, answered){
+  var a = ((d && d.asks) || []).filter(function(x){ return x && x.id === id; })[0];
+  return a && (!answered || a.a) ? a : null;
+}
+function gone(list, id){ return Array.isArray(list) && !list.some(function(x){ return x && x.id === id; }); }
+function manualLanded(d, id, bal, asOf){
+  var m = d && d.manual && d.manual[id];
+  return !!m && m.bal === bal && m.asOf === asOf;
+}
+/* One tag change as the Worker's tags now have it (the same fields applyTag sets). */
+function tagHolds(tg, body){
+  tg = tg || {};
+  if (typeof body.acct === 'string'){
+    var ac = (tg.acct || {})[body.acct];
+    return (ac ? ac.p : null) === body.pocket;
+  }
+  if (typeof body.payee === 'string'){
+    var r = (tg.payee || {})[payeeKey(body.payee)];
+    return (r ? r.b : null) === body.b;
+  }
+  var t = (tg.pay || {})[body.id] || {};
+  if ('b' in body && (t.b || null) !== body.b) return false;
+  return ['ns','hide','flag'].every(function(f){ return !(f in body) || !!t[f] === !!body[f]; });
+}
 async function bankFetch(path, opts){
   opts = opts || {};
   var headers = { 'Content-Type':'application/json' };
   if (bankKey) headers['X-Runway-Key'] = bankKey;
-  var res = await fetch(API + path, {
+  var res = await apiFetch(path, {
     method: opts.method || 'GET', headers: headers, cache:'no-store',
     body: opts.body ? JSON.stringify(opts.body) : undefined
-  });
+  }, opts.ms || (opts.method && opts.method !== 'GET' ? T_WRITE : T_READ));
   var data = await res.json().catch(function(){ return null; });
   /* The key was withdrawn (the PIN changed, or this phone was forgotten). */
   if (res.status === 401 && data && data.locked) dropBank();
@@ -2209,6 +2281,14 @@ async function tagWrite(bodies, msg, isUndo){
     var r = null;
     try { r = await bankFetch('/api/tag/' + CODE, { method:'POST', body: Object.assign({ by: ME || null }, bodies[i]) }); }
     catch(e){ r = null; }
+    /* No answer: read the bank again. If the change is in it, it was saved; the
+       changes still to send go back on top of what came in, and on it goes. */
+    if (!r && (await pullBank()) && tagHolds(tags(), bodies[i])){
+      bodies.slice(i + 1).forEach(applyTag);
+      store.set(bankCacheName(), BANK);
+      render(); renderSheet();
+      continue;
+    }
     if (!r || !r.ok){
       /* Put the screen back the way the Worker has it. */
       back.forEach(applyTag);
@@ -2284,7 +2364,7 @@ async function loadBanks(){
   BANKS_LIST = 'loading';
   render();
   var r = null;
-  try { r = await bankFetch('/api/bank/' + CODE + '/banks?country=' + bankCountry); } catch(e){}
+  try { r = await bankFetch('/api/bank/' + CODE + '/banks?country=' + bankCountry, { ms: T_BANK }); } catch(e){}
   BANKS_LIST = r && r.ok ? r.data.banks : { error: (r && r.data && r.data.error) || 'unreachable', detail: (r && r.data && r.data.detail) || '' };
   render();
 }
@@ -2292,7 +2372,7 @@ async function connectBank(name, country){
   bankMsg = 'Opening ' + name + '…';
   render();
   var r = null;
-  try { r = await bankFetch('/api/bank/' + CODE + '/connect', { method:'POST', body:{ name:name, country:country, by: ME || null } }); }
+  try { r = await bankFetch('/api/bank/' + CODE + '/connect', { method:'POST', ms: T_BANK, body:{ name:name, country:country, by: ME || null } }); }
   catch(e){}
   if (r && r.ok && r.data.url){ location.href = r.data.url; return; }
   bankMsg = 'Could not start: ' + ((r && r.data && (r.data.detail || r.data.error)) || 'no connection') + '.';
@@ -2303,7 +2383,7 @@ async function syncNow(){
   SFX.sync();
   render();
   var r = null;
-  try { r = await bankFetch('/api/bank/' + CODE + '/sync', { method:'POST' }); } catch(e){}
+  try { r = await bankFetch('/api/bank/' + CODE + '/sync', { method:'POST', ms: syncLimit(BANK) }); } catch(e){}
   if (r && r.ok && r.data.skipped) bankMsg = 'Synced ' + ago(r.data.synced) + '. It can sync again ten minutes after.';
   else if (r && r.ok) bankMsg = r.data.added ? r.data.added + ' new ' + (r.data.added === 1 ? 'payment.' : 'payments.') : 'Up to date.';
   else { bankMsg = 'The sync did not finish' + (r && r.data && r.data.errors && r.data.errors[0] ? ': ' + r.data.errors[0].kind.replace(/_/g, ' ') : '') + '.'; SFX.no(); }
@@ -2313,9 +2393,13 @@ async function syncNow(){
 async function disconnectBank(id){
   var c = (BANK.conns || []).filter(function(x){ return x.id === id; })[0];
   if (!c || !confirm('Disconnect ' + c.bank + '? Its payments leave Runway, and reconnecting means logging in at the bank again.')) return;
-  await bankFetch('/api/bank/' + CODE + '/disconnect', { method:'POST', body:{ conn:id } });
-  await pullBank();
-  bankMsg = c.bank + ' is disconnected.';
+  var r = null;
+  try { r = await bankFetch('/api/bank/' + CODE + '/disconnect', { method:'POST', ms: T_BANK, body:{ conn:id } }); } catch(e){}
+  var read = await pullBank();
+  /* No answer: what the Worker has now says whether the bank is gone. */
+  var done = r ? r.ok : read && !((BANK && BANK.conns) || []).some(function(x){ return x.id === id; });
+  bankMsg = done ? c.bank + ' is disconnected.' : 'That change did not save. Check the connection and try again.';
+  if (!done) SFX.no();
   render();
 }
 async function forgetPhone(){
@@ -3967,9 +4051,10 @@ async function saveManual(){
 async function postManual(id, v){
   var body = { by: ME || null, id: id, bal: v, asOf: todayStr() }, res = null;
   try {
-    res = await fetch(API + '/api/manual/' + CODE, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    res = await apiFetch('/api/manual/' + CODE, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) }, T_WRITE);
   } catch(e){ res = null; }
-  if (!res || !res.ok) return false;
+  if (!res && !manualLanded(await look(), id, v, body.asOf)) return false;
+  if (res && !res.ok) return false;
   MANUAL[id] = { bal: v, asOf: body.asOf, by: body.by };
   saveCache(stateForCache());
   return true;
@@ -4483,10 +4568,12 @@ async function saveTask(task, isNew){
   taskBusy++;
   var res = null;
   try {
-    res = await fetch(API + '/api/task/' + CODE, { method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ by: ME || null, task: taskWire(task) }) });
+    res = await apiFetch('/api/task/' + CODE, { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ by: ME || null, task: taskWire(task) }) }, T_WRITE);
   } catch(e){ res = null; }
+  var there = res ? null : taskLanded(await look(), task.id, old, ME);
   taskBusy--;
+  if (there){ TASKS = TASKS.map(function(x){ return x.id === there.id ? there : x; }); render(); renderSheet(); return; }
   if (!res || !res.ok){
     TASKS = before; SFX.no();
     taskErr = isNew ? 'The task did not save. Check the connection and try again.' : 'That change did not save. Try again.';
@@ -4504,9 +4591,11 @@ async function deleteTask(id){
   render();
   taskBusy++;
   var res = null;
-  try { res = await fetch(API + '/api/task/' + CODE + '/' + id, { method:'DELETE', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ by: ME || null }) }); }
+  try { res = await apiFetch('/api/task/' + CODE + '/' + id, { method:'DELETE', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ by: ME || null }) }, T_WRITE); }
   catch(e){ res = null; }
+  var d = res ? null : await look();
   taskBusy--;
+  if (d && gone(d.tasks, id)) return;
   if (!res || !res.ok){ TASKS = before; SFX.no(); taskErr = 'The task was not deleted. Try again.'; render(); }
 }
 function tickTask(id){
@@ -4618,13 +4707,16 @@ function renderMother(){
       '</button>';
   }).join('') : '<div class="o-row dim"><span>No inquiries on file</span></div>');
 }
-async function askWrite(path, method, body){
+/* landed(d): what the Worker would have answered, read off a fresh copy of the plan,
+   for the case that no answer came at all (see look()). */
+async function askWrite(path, method, body, landed){
   askBusy++;
   var res = null, out = null;
   try {
-    res = await fetch(API + path, { method: method, headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    res = await apiFetch(path, { method: method, headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) }, T_WRITE);
     out = res.ok ? await res.json().catch(function(){ return null; }) : null;
   } catch(e){ out = null; }
+  if (!res && landed){ var d = await look(); out = d ? landed(d) : null; }
   askBusy--;
   return out && out.ok ? out : null;
 }
@@ -4635,7 +4727,8 @@ async function sendAsk(){
   var ask = { id: newId(), q: q, by: ME, at: new Date().toISOString() };
   ASKS = ASKS.concat([ask]); askErr = ''; askDraft = null;
   SFX.ok(); closeSheet(); render();
-  var out = await askWrite('/api/ask/' + CODE, 'POST', { by: ME, ask: { id: ask.id, q: q } });
+  var out = await askWrite('/api/ask/' + CODE, 'POST', { by: ME, ask: { id: ask.id, q: q } },
+    function(d){ var a = askLanded(d, ask.id); return a ? { ok:true, ask:a } : null; });
   if (!out){
     ASKS = ASKS.filter(function(x){ return x.id !== ask.id; });
     SFX.no(); askErr = 'The inquiry was not sent. Check the connection and try again.'; askDraft = { q: q };
@@ -4650,7 +4743,8 @@ async function sendAnswer(){
   ASKS = ASKS.map(function(x){ return x.id === mq.id ? Object.assign({}, x, { a: t, aBy: ME, aAt: new Date().toISOString() }) : x; });
   askErr = ''; askDraft = null;
   SFX.ok(); closeSheet(); render();
-  var out = await askWrite('/api/ask/' + CODE + '/' + mq.id, 'POST', { by: ME, a: t });
+  var out = await askWrite('/api/ask/' + CODE + '/' + mq.id, 'POST', { by: ME, a: t },
+    function(d){ var a = askLanded(d, mq.id, true); return a && a.aAt !== mq.aAt ? { ok:true, ask:a } : null; });
   if (!out){ ASKS = before; SFX.no(); askErr = 'The answer was not sent. Try again.'; askDraft = { id: mq.id, a: t }; }
   else if (out.ask) ASKS = ASKS.map(function(x){ return x.id === mq.id ? out.ask : x; });
   render();
@@ -4661,7 +4755,8 @@ async function eraseAsk(){
   var before = ASKS.slice();
   ASKS = ASKS.filter(function(x){ return x.id !== mq.id; });
   SFX.erase(); closeSheet(); render();
-  var out = await askWrite('/api/ask/' + CODE + '/' + mq.id, 'DELETE', { by: ME || null });
+  var out = await askWrite('/api/ask/' + CODE + '/' + mq.id, 'DELETE', { by: ME || null },
+    function(d){ return gone(d.asks, mq.id) ? { ok:true } : null; });
   if (!out){ ASKS = before; SFX.no(); askErr = 'The inquiry was not erased. Try again.'; }
   render();
 }
@@ -4894,7 +4989,10 @@ async function sendRecalc(skip){
   }
   var e = $('rc-err');
   if (e) e.textContent = 'transmitting…';
-  var out = await askWrite('/api/recalc/' + CODE, 'POST', body);
+  var out = await askWrite('/api/recalc/' + CODE, 'POST', body, function(d){
+    var rec = d.recalc && d.recalc[rd.key];
+    return rec && (skip || !rec.skip) ? { ok:true, recalc:rec, ask: rec.ask ? askLanded(d, rec.ask) : null } : null;
+  });
   if (sheetKind !== 'recalc') return;
   if (!out || !out.recalc){
     SFX.no();
@@ -5092,13 +5190,13 @@ async function alertsOn(){
     var perm = await Notification.requestPermission();
     if (perm === 'granted'){
       var reg = await withTimeout(navigator.serviceWorker.ready, 4000);
-      var key = (await (await fetch(API + '/api/vapid')).json()).key;
+      var key = (await (await apiFetch('/api/vapid', null, T_READ)).json()).key;
       var bytes = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), function(c){ return c.charCodeAt(0); });
       var sub = (await reg.pushManager.getSubscription()) ||
         await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
-      var res = await fetch(API + '/api/push/' + CODE, {
+      var res = await apiFetch('/api/push/' + CODE, {
         method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ by: ME || null, sub: sub.toJSON() })
-      });
+      }, T_WRITE);
       if (!res.ok) throw new Error('subscribe ' + res.status);
     }
   } catch(e){ alertErr = true; }
