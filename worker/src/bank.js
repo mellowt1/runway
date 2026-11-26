@@ -39,10 +39,16 @@
  *
  * The bank routes need header X-Runway-Key. A cron syncs every code four times a day,
  * the most banks allow without the person present.
+ *
+ * A connection tells the phones that asked for alerts three things, each once (`told`
+ * on the connection; connecting again makes a new one): its access ends within a
+ * week, its access has ended, its sync failed. Never between 22:00 and 07:00 in the
+ * Netherlands (it waits for the next sync).
  */
 
 import * as eb from './eb.js';
-import { checkWatch, handleWatch } from './watch.js';
+import { notify } from './alerts.js';
+import { checkWatch, handleWatch, nlParts } from './watch.js';
 import { runClerk, handleClerk, handleClerkRun, publicClerk } from './clerk.js';
 
 const TTL = 400 * 24 * 3600;
@@ -288,6 +294,42 @@ async function fetchAll(env, uid, dateFrom, psu) {
   return { ok: true, data: all };
 }
 
+const SOON_DAYS = 7;
+
+// What a connection has to say that it has not said yet, as it stands at `nowMs`.
+export function consentNotes(conn, nowMs) {
+  const told = conn.told || {};
+  const bank = String(conn.bank || '').replace(/\s+(Bank|N\.?V\.?|UAB)$/i, '') || 'The bank';
+  const end = conn.until ? Date.parse(conn.until) : NaN;
+  if (conn.status === 'expired' || end < nowMs) {
+    return told.expired ? [] : [{ key: 'expired', text: `${bank} access has ended. Reconnect to sync again.` }];
+  }
+  const out = [];
+  if (conn.status === 'error' && !told.error) {
+    out.push({ key: 'error', text: `${bank} sync failed. Balances and payments may be behind.` });
+  }
+  if (end - nowMs <= SOON_DAYS * 86400000 && !told.soon) {
+    const day = new Date(end).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/Amsterdam' });
+    out.push({ key: 'soon', text: `${bank} access ends ${day}. Reconnect to keep it.` });
+  }
+  return out;
+}
+
+// One alert for everything the connections have to say. A note counts as said only
+// when a phone took it; the caller saves `told` with the connections.
+export async function tellConsent(env, code, meta, now = new Date()) {
+  const p = nlParts(now);
+  if (p.hour < 7 || p.hour >= 22) return [];
+  const fresh = [];
+  for (const conn of meta.conns || []) for (const n of consentNotes(conn, now.getTime())) fresh.push({ conn, ...n });
+  if (!fresh.length) return [];
+  const body = [...new Set(fresh.map((a) => a.text))].join(' ').slice(0, 180);
+  const r = await notify(env, code, { title: 'Runway', body, url: './#bank' }, null, null);
+  if (!(r.sent > 0)) return [];
+  for (const a of fresh) a.conn.told = { ...(a.conn.told || {}), [a.key]: p.date };
+  return fresh;
+}
+
 // One pass over every connection for a code. An account that fails keeps its last
 // balance and says why; the others still update.
 export async function syncCode(env, code, { psu } = {}) {
@@ -362,6 +404,11 @@ export async function syncCode(env, code, { psu } = {}) {
   list = list.slice(0, MAX_TX);
   markOwnTransfers(list);
 
+  try {
+    await tellConsent(env, code, meta);
+  } catch (e) {
+    console.log('consent alert failed', code, e && e.message);
+  }
   meta.synced = now;
   meta.rev = (meta.rev || 0) + 1;
   await write(env, `banktx:${code}`, { list, rev: (txDoc.rev || 0) + 1 });
