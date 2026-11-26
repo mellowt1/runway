@@ -14,8 +14,10 @@
  *                  with the hand-entered savings as known then
  *
  * The bank is the record: nothing here edits an amount or a date. Pending movements
- * are left out until they book. Money moved between two connected accounts (same
- * amount, opposite direction, within a day) is marked `own` so it is not spending.
+ * are left out until they book; an account only remembers the day of its earliest
+ * one (`pend`), so quiet.js does not call a day quiet while a payment is still on its
+ * way. Money moved between two connected accounts (same amount, opposite direction,
+ * within a day) is marked `own` so it is not spending.
  *
  *   POST   /api/pin/:code              <- { pin, by }     set the first PIN, or change it (with a key)
  *   POST   /api/unlock/:code           <- { pin, by }     -> { key } | 403 { left } | 423 { until }
@@ -234,6 +236,16 @@ export async function toTx(k, tx) {
   return out;
 }
 
+// The day of a payment the bank shows but has not booked yet (pending, or held on a
+// card), or null when this is not one. Without a date of its own it is taken to be
+// from `fallback`. Money coming in is not a payment.
+export function pendingDay(tx, fallback) {
+  if (tx.status !== 'PDNG' && tx.status !== 'HOLD') return null;
+  if (tx.credit_debit_indicator === 'CRDT') return null;
+  const d = tx.transaction_date || tx.value_date || tx.booking_date;
+  return d && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : fallback;
+}
+
 // Pairs a debit on one connected account with a credit of the same amount on another
 // within a day. Both legs stay listed; `own` keeps them out of every total.
 export function markOwnTransfers(list) {
@@ -313,7 +325,10 @@ export async function syncCode(env, code, { psu } = {}) {
         failed = txs;
         break;
       }
+      let pend = null;
       for (const raw of txs.data) {
+        const pd = pendingDay(raw, addDays(today(), -1));
+        if (pd && (!pend || pd < pend)) pend = pd;
         const t = await toTx(acct.k, raw);
         if (!t) continue;
         const prev = byId.get(t.id);
@@ -326,6 +341,8 @@ export async function syncCode(env, code, { psu } = {}) {
         }
       }
       acct.synced = now;
+      if (pend) acct.pend = pend;
+      else delete acct.pend;
       if (isNew) fresh.push(acct);
     }
     if (failed) {
@@ -486,6 +503,10 @@ function publicMeta(meta) {
         bal: a.bal ?? null,
         balType: a.balType || null,
         balAt: a.balAt || null,
+        // The last sync that worked for this account and its earliest pending payment:
+        // what the page's quiet days go by (its quietEdge).
+        ok: a.synced || null,
+        pend: a.pend || null,
       })),
     })),
     synced: meta.synced || null,

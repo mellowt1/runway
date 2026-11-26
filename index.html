@@ -2634,6 +2634,43 @@ var NAV = (function(){
    and decides a quiet day the same way; keep the two in step. */
 var bankFresh = false;     // the bank came in from the Worker this visit, not from the phone's copy
 function quietSeenName(){ return 'runway-quiet-seen-' + CODE; }
+/* The first day the bank cannot vouch for yet, or null when a euro account has never
+   synced. For each account: nothing from the day of its last good sync on (ok);
+   nothing from a day whose card payments may still be on their way (a day is held
+   back as many days as that weekday's card payments took to book in the last 90
+   days; a weekday with none: the longest any took); nothing from the day of its
+   earliest pending payment on (pend, for a week at most). The Worker's knownEdge()
+   is the same rule; keep the two in step. */
+function quietEdge(bank){
+  var edge = null, none = false, list = (bank.tx && bank.tx.list) || [];
+  (bank.conns || []).forEach(function(c){
+    (c.accounts || []).forEach(function(a){
+      if (a.cur && a.cur !== 'EUR') return;
+      /* A copy of the bank kept from before the Worker sent ok has only the bank's own time. */
+      var at = a.ok === undefined ? bank.synced : a.ok;
+      if (!at || isNaN(Date.parse(at))){ none = true; return; }
+      var s = ymd(new Date(at)), from = addDays(s, -90), lag = {}, top = 0;
+      list.forEach(function(t){
+        if (t.k !== a.k || t.d < from || !(t.amt < 0) || t.own) return;
+        var m = String(t.desc || '').match(CARD_DAY);
+        if (!m) return;
+        var g = daysFrom('20' + m[3] + '-' + m[2] + '-' + m[1], t.d);
+        if (!(g >= 0 && g <= 7)) return;
+        var w = qDow(addDays(t.d, -g));
+        if (!(lag[w] >= g)) lag[w] = g;
+        if (g > top) top = g;
+      });
+      var e = s;
+      for (var i = 1; i <= 7; i++){
+        var w = qDow(addDays(s, -i));
+        if (i <= (w in lag ? lag[w] : top)) e = addDays(s, -i);
+      }
+      if (a.pend && a.pend < e) e = a.pend < addDays(s, -7) ? addDays(s, -7) : a.pend;
+      if (!edge || e < edge) edge = e;
+    });
+  });
+  return none ? null : edge;
+}
 function quiet(){
   if (!hasBank() || !PLAN) return null;
   var today = todayStr(), by = {}, first = null;
@@ -2645,10 +2682,9 @@ function quiet(){
     (by[c.t.d] = by[c.t.d] || []).push(c.out);
   });
   allSpends().forEach(function(s){ if (!isIn(s)) (by[s.d] = by[s.d] || []).push(s.amt); });
-  /* Scanned up to the last sync: the pockets' own when they are linked (everyday
-     money leaves from them), the bank's otherwise. */
-  var ts = PLAN.flex.map(function(f){ var a = pocketAcct(f.id); return a && a.a.synced; }).filter(Boolean).sort();
-  var at = ts[0] || BANK.synced, edge = at ? ymd(new Date(at)) : today;
+  /* Scanned up to the first day the bank cannot vouch for yet; none when an account
+     has never synced. */
+  var edge = quietEdge(BANK) || first;
   if (edge > today) edge = today;
   function total(d){ return cents((by[d] || []).reduce(function(t, v){ return t + v; }, 0)); }
   var days = [], map = {}, run = 0, best = 0, before = 0, costs = [], all = 0, weekends = 0;
@@ -2786,13 +2822,14 @@ function quietReport(replay){
   var today = todayStr(), yd = addDays(today, -1);
   function wk(d){ var sat = Q.at[addDays(d, -1)]; return qDow(d) === 0 && !!sat && sat.ok && sat.q; }
   if (replay) return Q.run ? { Q: Q, n: 1, day: Q.last.d, weekend: wk(Q.last.d) } : null;
+  /* seen is the first day the last scan had not been told about. */
   var seen = store.get(quietSeenName());
-  if (seen === today || Q.last.d !== yd) return null;
-  var from = seen && seen >= addDays(today, -7) ? seen : yd;
+  if (seen && seen > Q.last.d) return null;
+  var from = seen && seen >= addDays(today, -7) ? seen : Q.last.d;
   var got = Q.days.filter(function(x){ return x.ok && x.q && x.d >= from; });
   if (!got.length) return null;
   var day = got[got.length - 1].d;
-  return { Q: Q, n: got.length, day: day, weekend: wk(day) };
+  return { Q: Q, n: got.length, day: day, weekend: got.some(function(x){ return wk(x.d); }) };
 }
 function quietCheck(){
   if (!PLAN || !bankFresh || page !== 'today' || moPlaying || sheetKind || document.hidden) return;
@@ -2807,7 +2844,7 @@ function quietScan(R, replay){
   moPlaying = true;
   var my = ++moJob, box = $('mo-play'), scr = $('mo-scr'), btn = $('mo-go'), later = $('mo-later'), T = moScreen(my), Q = R.Q;
   var label = R.weekend ? 'The weekend' : R.n === 1 ? dayLabel(R.day) : 'Last ' + R.n + ' quiet days';
-  function seen(){ if (!replay) store.set(quietSeenName(), todayStr()); }
+  function seen(){ if (!replay) store.set(quietSeenName(), addDays(Q.last.d, 1)); }
   async function run(){
     scr.innerHTML = '';
     SFX.chatter();
