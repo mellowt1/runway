@@ -3136,7 +3136,9 @@ var SFX = (function(){
   /* The sprite is fetched as the page loads, and decoded once the first tap has
      made the audio context, so the boot can play straight away. */
   function fetchSprite(){
-    if (!raw && on){
+    /* Not once a newer release is in charge and this page waits to reload: the
+       sprite it would get could be the newer one, cut at other places. */
+    if (!raw && on && !stale){
       raw = fetch('sounds/mother.wav?v=' + VERSION).then(function(r){ if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
       raw.catch(function(){ raw = null; });
     }
@@ -5647,6 +5649,64 @@ document.addEventListener('visibilitychange', function(){ if (!document.hidden) 
 /* A Home Screen app coming back can skip visibilitychange; these catch it. */
 window.addEventListener('pageshow', function(e){ if (e.persisted && PLAN) poll(); });
 window.addEventListener('focus', function(){ if (PLAN) poll(); });
+
+/* ─────────────────────────── a new release ───────────────────────────
+   A newer service worker taking charge means this page is the old one. It reloads
+   once, by itself, at a moment nothing can be lost: straight away when no sheet is
+   open and nothing is typed, otherwise the next time the app is put away (and then
+   only if nothing typed or unsent would go with it). A worker of this page's own
+   version taking charge (the first visit, or the page arrived before its worker)
+   changes nothing. Until the reload this page asks the network for nothing of its
+   own version (see fetchSprite), so one load is never two releases. */
+var SWC = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
+var hadWorker = !!(SWC && SWC.controller), stale = false, reloading = false, updAt = 0;
+/* Something a reload would throw away: a write on its way, a PIN or a month-end
+   check under way, sliders moved but not kept, text in a field. */
+function unsaved(){
+  if (dirty || sending || taskBusy || askBusy || clerkBusy) return true;
+  if (sheetKind === 'pin' || sheetKind === 'recalc') return true;
+  if (sheetKind && S && draft && JSON.stringify(draft) !== JSON.stringify(Object.assign({}, S, { subs: (S.subs||[]).slice() }))) return true;
+  /* A closed sheet keeps its last markup off screen: its fields are not being typed in. */
+  return Array.prototype.some.call(document.querySelectorAll('input, textarea'), function(el){
+    return !/^(range|checkbox|radio|button|submit)$/.test(el.type) && el.offsetParent !== null &&
+      (sheetKind || !el.closest('#sheet')) && String(el.value || '').trim() !== '';
+  });
+}
+function reloadWhenSafe(){
+  if (!stale || reloading) return;
+  if (document.hidden ? unsaved() : (sheetKind || unsaved())) return;
+  reloading = true;
+  location.reload();
+}
+/* The version of the worker now in charge, or null when it does not say within 3 s. */
+function workerVersion(){
+  return new Promise(function(ok){
+    var w = SWC && SWC.controller, ch;
+    if (!w || !window.MessageChannel) return ok(null);
+    ch = new MessageChannel();
+    ch.port1.onmessage = function(e){ ok((e.data && e.data.version) || null); };
+    setTimeout(function(){ ok(null); }, 3000);
+    try { w.postMessage({ ask:'version' }, [ch.port2]); } catch(e){ ok(null); }
+  });
+}
+if (SWC){
+  SWC.addEventListener('controllerchange', function(){
+    if (!hadWorker){ hadWorker = true; return; }
+    workerVersion().then(function(v){
+      if (v === VERSION) return;
+      stale = true;
+      reloadWhenSafe();
+    });
+  });
+  /* Put away: the moment for a waiting reload. Brought back: ask the site whether
+     there is a newer worker (at most once a minute), so an app left open finds out. */
+  document.addEventListener('visibilitychange', function(){
+    if (document.hidden) return reloadWhenSafe();
+    if (Date.now() - updAt < 60000) return;
+    updAt = Date.now();
+    SWC.getRegistration().then(function(reg){ if (reg) return reg.update(); }).catch(function(){});
+  });
+}
 
 /* ─────────────────────────── start ─────────────────────────── */
 
