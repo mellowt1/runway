@@ -7,7 +7,7 @@
 <meta name="description" content="What is left this month, the forecast, the bank, the tasks, and questions for MOTHER.">
 <meta name="theme-color" content="#07130c">
 <!-- The release number: the same one as VERSION in sw.js, raised together (see sw.js). -->
-<meta name="runway-version" content="1">
+<meta name="runway-version" content="2">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -28,6 +28,10 @@
   --glow:rgba(168,230,161,.3); --alarm:#ff6a55;
   --serif:"VT323",ui-monospace,Menlo,monospace;
   --sans:"Share Tech Mono",ui-monospace,Menlo,monospace;
+  /* Motion from the kit shared by the owner's apps: one curve, four timings. The terminal's own
+     steps() blinks and type-outs below are the look, not UI motion, and keep their timing. */
+  --ease:cubic-bezier(.32,.72,0,1);
+  --t-press:120ms; --t-exit:200ms; --t-move:300ms; --t-sheet:450ms;
   color-scheme:dark;
 }
 *{box-sizing:border-box}
@@ -45,7 +49,7 @@ a{color:inherit}
 .wrap{max-width:430px;margin:0 auto;padding:40px 24px calc(118px + env(safe-area-inset-bottom,0px))}
 .screen[hidden]{display:none}
 @media (prefers-reduced-motion:no-preference){
-  .screen:not([hidden]){animation:in .22s ease both}
+  .screen:not([hidden]){animation:in var(--t-move) var(--ease) both}
   @keyframes in{from{opacity:.35}to{opacity:1}}
 }
 
@@ -199,9 +203,9 @@ button.row:hover b{font-style:italic}
 .cb:checked::after{content:"";width:9px;height:5px;border-left:2px solid var(--on-ink);
   border-bottom:2px solid var(--on-ink);transform:translateY(-1px) rotate(-45deg)}
 .sw{appearance:none;margin:0;flex:none;width:42px;height:25px;border-radius:999px;background:var(--rule);
-  position:relative;cursor:pointer;transition:background .16s}
+  position:relative;cursor:pointer;transition:background var(--t-move) var(--ease)}
 .sw::after{content:"";position:absolute;top:3px;left:3px;width:19px;height:19px;border-radius:50%;
-  background:var(--ground);box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform .16s}
+  background:var(--ground);box-shadow:0 1px 2px rgba(0,0,0,.2);transition:transform var(--t-move) var(--ease)}
 .sw:checked{background:var(--ink)}
 .sw:checked::after{transform:translateX(17px)}
 
@@ -233,15 +237,20 @@ button.row:hover b{font-style:italic}
 
 /* sheet */
 .scrim{position:fixed;inset:0;background:rgba(21,20,18,.42);z-index:40;opacity:0;
-  pointer-events:none;transition:opacity .2s}
-.scrim.open{opacity:1;pointer-events:auto}
+  pointer-events:none;transition:opacity var(--t-exit) var(--ease)}
+.scrim.open{opacity:1;pointer-events:auto;transition-duration:var(--t-sheet)}
 .sheet{position:fixed;left:50%;transform:translateX(-50%) translateY(calc(100% + 60px));bottom:0;z-index:50;
   width:min(430px,100vw);background:var(--ground);
   border-radius:22px 22px 0 0;box-shadow:0 -10px 36px -8px rgba(0,0,0,.3);
   padding:10px 24px calc(24px + env(safe-area-inset-bottom,0px));
-  max-height:94vh;overflow-y:auto;transition:transform .28s cubic-bezier(.2,.8,.3,1)}
-.sheet.open{transform:translateX(-50%) translateY(0)}
-@media (prefers-reduced-motion:reduce){.sheet,.scrim{transition:none}}
+  max-height:94vh;overflow-y:auto;transition:transform var(--t-exit) var(--ease)}
+.sheet.open{transform:translateX(-50%) translateY(0);transition-duration:var(--t-sheet)}
+/* Reduced motion (the kit): the sheet does not slide, it and the scrim fade in 150 ms. */
+@media (prefers-reduced-motion:reduce){
+  .scrim,.scrim.open{transition:opacity 150ms var(--ease)}
+  .sheet{opacity:0;transition:opacity 150ms var(--ease)}
+  .sheet.open{opacity:1;transition:opacity 150ms var(--ease)}
+}
 .grab{width:38px;height:4px;border-radius:2px;background:var(--rule);margin:0 auto 12px}
 .sheet h2{font:400 34px/1.05 var(--serif);letter-spacing:-.01em}
 .sheet .hint{font-size:13px;color:var(--muted);margin-top:4px}
@@ -4590,7 +4599,7 @@ function taskSlide(before){
     if (was === undefined || !el.offsetParent) return;
     var dy = was - el.getBoundingClientRect().top;
     if (Math.abs(dy) < 2 || !el.animate) return;
-    el.animate([{ transform:'translateY(' + dy + 'px)' }, { transform:'none' }], { duration:420, easing:'cubic-bezier(.2,.8,.2,1)' });
+    el.animate([{ transform:'translateY(' + dy + 'px)' }, { transform:'none' }], { duration:300, easing:'cubic-bezier(.32,.72,0,1)' });
   });
 }
 async function saveTask(task, isNew){

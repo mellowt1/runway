@@ -6,7 +6,7 @@
 // (<meta name="runway-version">). Every release that changes index.html, this file,
 // the manifest, an icon or the sound sprite raises both by one; `npm test` fails when
 // they differ. A new number is how a phone with the app open learns there is a new one.
-const VERSION = '1';
+const VERSION = '2';
 const CACHE = 'runway-shell-v' + VERSION;
 const MARK = '<meta name="runway-version" content="' + VERSION + '">';
 const SCOPE = self.registration.scope;
