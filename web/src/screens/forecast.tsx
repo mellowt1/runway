@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Slider } from "@/components/ui/slider"
-import { Big, E, Keys, M, Need, Row, SFX, eur, type Nav } from "../ui"
+import { Big, E, Keys, Logo, M, Need, Row, SFX, eur, stepDay, type Nav } from "../ui"
 import { course, voyage } from "../voyage"
 
 /** The flight: the ship is today, the planet is the last month of the plan and grows as it comes closer. */
@@ -9,14 +9,14 @@ function Flight() {
   const cv = useRef<HTMLCanvasElement>(null), fly = useRef<ReturnType<typeof voyage> | null>(null), nd = course()
   useEffect(() => { const v = (fly.current = voyage(cv.current!)); v.set(course()); return () => { v.stop(); fly.current = null } }, [])
   useEffect(() => { fly.current?.set(nd) })
-  return <canvas ref={cv} role="img" aria-label={nd.p >= 1 ? `The ship has arrived at ${nd.dest}.` : `The ship on its way to ${nd.dest}, ${nd.left.toFixed(1)} months to go.`} />
+  return <canvas ref={cv} role="img" aria-label={nd.p >= 1 ? `The ship has arrived at ${nd.dest}.` : nd.say ? `The ship on its way to ${nd.dest}, ${nd.days} days to go.` : `The ship on its way to ${nd.dest}, ${nd.left.toFixed(1)} months to go.`} />
 }
 
 /** What the flight says in words, with the closed months under it. */
 function Verdict() {
-  const tk = E.onTrack(), nd = course(), [why, setWhy] = useState(false)
+  const R = E.path(), tk = R ?? E.onTrack(), nd = course(), [why, setWhy] = useState(false)
   const head = nd.sev === "on" ? (nd.p >= 1 ? "Arrived" : "On course") : nd.sev === "dev" ? "Course deviation" : "Off course"
-  const sub = nd.sev === "on" ? (nd.ahead ? `${eur(nd.gap)} ahead of the plan` : "Kept to the plan") : `${eur(-nd.gap)} behind the plan`
+  const sub = R?.short ? `Below zero ${R.short.step.d ? "on " + E.shortDate(R.short.step.d) : "on the way"}, ${eur(R.short.by)} short` : nd.sev === "on" ? (nd.ahead ? `${eur(nd.gap)} ahead of the plan` : "Kept to the plan") : `${eur(-nd.gap)} behind the plan`
   return <div className={`panel log ${nd.sev === "on" ? "" : "dev"}`}>
     <button type="button" className={`verdict ${nd.sev === "on" ? "" : "dev"}`} aria-expanded={why} onClick={() => { setWhy(!why); SFX.readout() }}><b>{nd.sev === "on" ? "■" : "▲"} {head}</b><span className="rt"><span>{sub}</span><span>{tk.why.length ? (why ? "Hide ›" : "Why ›") : ""}</span></span></button>
     <div className="route" aria-hidden>{nd.cells.map((c: any, i: number) => <span key={c.key} className={c.cls.includes("bad") ? "lost" : c.cls.includes("now") ? "now" : i < nd.ci ? "kept" : ""}><b>{c.mark}</b>{c.key}</span>)}</div>
@@ -57,7 +57,42 @@ export function WhatIf({ nav }: { nav: Nav }) {
   </div><Result was={base.end} now={cur.end} last={P.months.at(-1).label} /></>
 }
 
+/** The way to the salary: what is left the day before it, what still has to come in, and what it leaves. */
+function Way({ nav, R }: { nav: Nav; R: any }) {
+  const wait = R.waits[0], next = R.steps.find((x: any) => !x.done && x.d && !x.spend), open = R.steps.filter((x: any) => !x.done && !x.spend).length, day = E.shortDate(R.salary.d)
+  return <div className="screen fly">
+    <header className={`space ${wait && !R.came ? "wait" : ""}`}><Flight /><div className="top"><h1>Until the salary</h1></div>
+      <div className="lead"><Big className={R.end < 0 && !R.came ? "over" : ""}>{R.came ? eur(R.fresh.low) : (R.end < 0 ? "−" : "") + eur(Math.abs(R.end))}</Big><p className="line ty">{R.came ? "left after the last bills. A clean slate." : <>left on {day}, before the salary</>}</p></div></header>
+    {wait && !R.came && <div className="panel"><Need title={`Waiting for ${wait.step.name}`} sub={`${eur(wait.step.amount, true)}${wait.before ? `, needed before ${E.shortDate(wait.before)}` : ""}`} onClick={() => nav.open({ k: "days" })} /></div>}
+    <Verdict />
+    <Keys list={[{ l: "Day by day", v: `${open} to go`, sub: next ? `next on ${E.shortDate(next.d)}` : "all done", go: () => nav.open({ k: "days" }) },
+      { l: "After the salary", v: eur(R.fresh.low), sub: R.salary.confirmed || R.came ? day : "not confirmed", go: () => nav.open({ k: "fresh" }) }]} />
+  </div>
+}
+const signed = (v: number) => (v > 0 ? "+" : "−") + eur(Math.abs(v), true)
+/** Every step in order: the day with what is left after it, and under it what comes in or goes out. */
+export function Days({ nav }: { nav: Nav }) {
+  const R = E.path(), groups: { t: string; l: any[] }[] = []
+  R.steps.filter((x: any) => !(R.live && x.done)).forEach((x: any) => { const t = stepDay(x), g = groups.at(-1); g && g.t === t ? g.l.push(x) : groups.push({ t, l: [x] }) })
+  const done = R.steps.filter((x: any) => R.live && x.done && !x.spend)
+  return <><div className="days">{groups.map((g) => { const a = g.l.at(-1).after; return <section key={g.t + g.l[0].id}><div className="dayhead ty"><h3>{g.t}</h3><M className={a < 0 ? "warn" : ""}>{a < 0 ? "−" : ""}{eur(Math.abs(a), true)} left</M></div>
+      {g.l.map((x: any) => <Row key={x.id} className="lrow" title={<><Logo name={x.name} payee={x.payee} /><span className="nm">{x.name}</span></>} sub={x.late ? "Not seen in the bank yet" : undefined} value={<M className={x.amount > 0 ? "okc" : ""}>{signed(!R.live ? x.amount : x.spend ? -Math.max(0, x.rest) : x.left)}</M>} onClick={x.spend ? () => nav.open({ k: "phase", id: x.id }) : undefined} />)}</section> })}</div>
+    {done.length > 0 && <section className="sec"><div className="sechead ty"><h2>Done</h2></div>{done.map((x: any) => <Row key={x.id} className="lrow" title={<><Logo name={x.name} payee={x.payee} /><span className="nm">{x.name}</span></>} value={<M className="dim">{signed(x.amount > 0 ? x.paid : -x.paid)}</M>} onClick={() => nav.open({ k: "pay", id: x.ids[0] })} />)}</section>}</>
+}
+/** What the salary leaves once everything that waits for it is paid. */
+export function Fresh() {
+  const R = E.path(), s = R.salary, two = s.high && s.high !== s.low && !R.came
+  return <><div className="lead"><Big>{eur(R.fresh.low)}</Big><p className="line">{two ? <>left, or <b>{eur(R.fresh.high)}</b> with the higher salary</> : "left"}</p></div>
+    <div className="panel">{!R.came && <Row title="Left before it" value={<M>{(R.end < 0 ? "−" : "") + eur(Math.abs(R.end), true)}</M>} />}
+      {!R.came && <Row title="Salary" sub={[E.shortDate(s.d), !s.confirmed && "not confirmed", two && `or ${eur(s.high, true)}`].filter(Boolean).join(", ")} value={<M className="okc">+{eur(s.low, true)}</M>} />}
+      {R.after.filter((x: any) => x.amount).map((x: any) => <Row key={x.id} className="lrow" title={<><Logo name={x.name} payee={x.payee} /><span className="nm">{x.name}</span></>} value={<M className={x.done ? "dim" : ""}>{x.done ? "Paid" : signed(x.left)}</M>} />)}</div></>
+}
+
 export function Forecast({ nav }: { nav: Nav }) {
+  const R = E.path()
+  return R ? <Way nav={nav} R={R} /> : <Monthly nav={nav} />
+}
+function Monthly({ nav }: { nav: Nav }) {
   const cur = E.model(E.S), last = E.PLAN.months.at(-1).label, m = E.PLAN.months[E.monthIndexOf(E.todayStr())], tk = both(), short = E.shortOf(E.S)
   return <div className="screen fly">
     <header className={E.onTrack() ? `space ${short ? "less" : ""}` : ""}>{E.onTrack() && <Flight />}<div className="top"><h1>Coming months</h1></div>

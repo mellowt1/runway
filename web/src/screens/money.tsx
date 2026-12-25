@@ -41,12 +41,12 @@ export function Bank({ nav }: { nav: Nav }) {
 }
 
 export function Month({ nav }: { nav: Nav }) {
-  const cur = E.model(E.S), ci = E.monthIndexOf(E.todayStr()), e = nowEnv(), list = E.bankIn(ci), P = E.PLAN, sum = E.sum
-  const rows = [["Fixed costs", sum(P.fixed), null], ["Loans", sum(P.loans), null], ["Subscriptions", cur.subsT, () => nav.go("subs")], ["Everyday", E.flexTotal(E.S), () => nav.go("forecast")]] as [string, number, (() => void) | null][]
+  const way = E.path(), cur = E.model(E.S), ci = E.monthIndexOf(E.todayStr()), e = nowEnv(), list = E.bankIn(ci), P = E.PLAN, sum = E.sum
+  const rows = [["Fixed costs", sum(P.fixed), null], ["Loans", sum(P.loans), null], ["Subscriptions", cur.subsT, () => nav.go("subs")], ["Everyday", E.flexTotal(E.S), () => nav.go("forecast")]].slice(0, way ? 3 : 4) as [string, number, (() => void) | null][]
   const so = [["Everyday", E.flexTotal(E.S), e ? E.cents(e.bank + e.logged) : 0, "everyday"], ["Bills", sum(P.fixed) + cur.subsT, E.bucketSum(list, "bills"), "bills"], ["Debt payments", sum(P.loans), E.bucketSum(list, "debt"), "debt"], ["One-offs", 0, E.bucketSum(list, "oneoff"), "oneoff"]] as [string, number, number, string][]
-  return <Page nav={nav} title="Every month" big={eur(cur.monthly)} line="is what a normal month costs.">
+  return <Page nav={nav} title="Every month" big={eur(way ? cur.monthly - E.flexTotal(E.S) : cur.monthly)} line={way ? "in bills in a normal month." : "is what a normal month costs."}>
     <Sec title="Where it goes"><div className="panel">{rows.map(([l, v, go]) => <Row key={l} title={l} value={<M>{eur(v)}</M>} onClick={go ?? undefined} />)}</div></Sec>
-    {e && E.hasBank() && <Sec title={`${e.label} so far`}><div className="panel">{so.map(([l, p, v, b]) => <Row key={b} title={l} sub={p ? `of ${eur(p)} planned` : "None planned"} value={<M className={v > p ? "sig" : ""}>{eur(v)}</M>} onClick={() => { E.setFilter({ b, m: ci, q: "" }); nav.go("payments") }} />)}</div></Sec>}
+    {e && E.hasBank() && <Sec title={`${e.label} so far`}><div className="panel">{so.map(([l, p, v, b]) => <Row key={b} title={l} sub={way ? undefined : p ? `of ${eur(p)} planned` : "None planned"} value={<M className={!way && v > p ? "sig" : ""}>{eur(v)}</M>} onClick={() => { E.setFilter({ b, m: ci, q: "" }); nav.go("payments") }} />)}</div></Sec>}
   </Page>
 }
 
@@ -55,7 +55,7 @@ export function Subs({ nav, from }: { nav: Nav; from: string }) {
   const flip = (id: string, on: boolean) => { E.setState({ ...E.S, subs: on ? [...E.S.subs, id] : E.S.subs.filter((x: string) => x !== id) }); on ? SFX.ok() : SFX.erase(); E.push() }
   return <Page nav={nav} back={from} title="Subscriptions" big={eur(cur.subsT, true)} line={<>a month, <b>{eur(cur.subsT * 12)} a year.</b></>}>
     <div className="panel">{live.map((s: any) => { const on = E.S.subs.includes(s.id); return <label key={s.id} className="srow ty"><Logo name={s.name} /><span className={`t ${on ? "" : "dim"}`}>{s.name}</span><span className="leader" /><M className={on ? "" : "dim"}>{eur(s.amount, true)}</M><Switch checked={on} onCheckedChange={(v) => flip(s.id, v)} aria-label={`Keep ${s.name}`} /></label> })}</div>
-    {cur.subsT !== base.subsT && <Result was={base.end} now={cur.end} last={E.PLAN.months.at(-1).label} />}
+    {!E.path() && cur.subsT !== base.subsT && <Result was={base.end} now={cur.end} last={E.PLAN.months.at(-1).label} />}
     {gone.length > 0 && <Sec title="Cancelled"><div className="panel">{gone.map((s: any) => <Row key={s.id} className="lrow" title={<><Logo name={s.name} /><span className="nm">{s.name}</span></>} value={<M className="dim">{eur(s.amount, true)}</M>} />)}</div></Sec>}
   </Page>
 }
@@ -64,7 +64,7 @@ export function Debts({ nav }: { nav: Nav }) {
   const D = E.PLAN.debts
   return <Page nav={nav} title="Debts" big={D.usTotal} line={D.usSub}>
     <Sec title={D.order}><div className="panel trail">{D.cards.map((c: any, i: number) => <Row key={c.name} d={i + 1} title={c.name} sub={`${c.apr}, ${c.when}`} value={<M>{c.balance}</M>} />)}</div></Sec>
-    <Sec title="In the Netherlands"><div className="panel">{D.dutch.map((r: any) => <Row key={r.name} title={r.name} sub={r.sub} onClick={r.lever ? () => nav.open({ k: "whatif" }) : undefined} value={<M>{r.amount ?? (r.lever === "gem" ? E.monthLabel(E.S.gem) : eur(Number(E.S[r.lever]) || 0))}</M>} />)}</div></Sec>
+    <Sec title="In the Netherlands"><div className="panel">{D.dutch.map((r: any) => <Row key={r.name} title={r.name} sub={r.sub} onClick={r.lever && !E.path() ? () => nav.open({ k: "whatif" }) : undefined} value={<M>{r.amount ?? (r.lever === "gem" ? E.monthLabel(E.S.gem) : eur(Number(E.S[r.lever]) || 0))}</M>} />)}</div></Sec>
     <Sec title="The goal"><div className="panel"><Row title={D.note.title} sub={D.note.body} /></div></Sec>
   </Page>
 }

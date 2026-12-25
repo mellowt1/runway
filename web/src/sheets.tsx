@@ -4,18 +4,18 @@ import { Button } from "@/components/ui/button"
 import { DrawerTitle } from "@/components/ui/drawer"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
-import { Months, Result, WhatIf, both } from "./screens/forecast"
-import { Big, CardArt, E, Logo, M, Need, Row, SFX, Sec, cards, dayNo, eur, eurAuto, holds, nowEnv, redraw, type Nav, type Sheet } from "./ui"
+import { Days, Fresh, Months, Result, WhatIf, both } from "./screens/forecast"
+import { Big, CardArt, E, Logo, M, Need, Row, SFX, Sec, cards, dayNo, eur, eurAuto, holds, nowEnv, redraw, stepDay, type Nav, type Sheet } from "./ui"
 
 const Title = ({ children }: { children: React.ReactNode }) => <DrawerTitle asChild><h2>{children}</h2></DrawerTitle>
 const Amount = ({ v, set, label }: { v: string; set: (s: string) => void; label: string }) => <input className="amount" name="amount" inputMode="decimal" autoComplete="off" placeholder="0" aria-label={label} value={v} onChange={(e) => { const n = e.target.value; SFX.digit(n.slice(-1)); set(n.replace(/[^\d.,]/g, "")) }} />
 
 function Cash({ close }: { close: () => void }) {
-  const [v, setV] = useState(""), [cat, setCat] = useState<string>(() => E.store.get("runway-lastcat") ?? E.PLAN.flex[0].id), [day, setDay] = useState<"today" | "yesterday">("today"), [note, setNote] = useState(""), [err, setErr] = useState("")
-  const amt = E.parseAmount(v), c = nowEnv()?.cats.find((x: any) => x.id === cat), got = cat === "in"
-  const save = () => { if (!(amt > 0)) { SFX.no(); setErr("Type an amount."); return } if (amt > 1e5) { SFX.no(); setErr("That is too much for one entry."); return } if (!got) E.store.set("runway-lastcat", cat); const s = { id: E.newId(), d: day === "today" ? E.todayStr() : E.addDays(E.todayStr(), -1), cat, ...(got && { dir: "in" }), amt: E.cents(amt), ...(note.trim() && { note: note.trim().slice(0, 60) }) }; SFX.ok(); close(); E.queueSpend(s); toast(got ? `${eurAuto(s.amt)} received` : `${eurAuto(s.amt)} added to ${E.flexLabel(cat)}`, { action: { label: "Undo", onClick: () => { SFX.erase(); E.queueDelete(s.id) } } }) }
+  const [v, setV] = useState(""), [cat, setCat] = useState<string>(() => (!E.path() && E.store.get("runway-lastcat")) || E.PLAN.flex[0].id), [day, setDay] = useState<"today" | "yesterday">("today"), [note, setNote] = useState(""), [err, setErr] = useState("")
+  const ph = E.path()?.phase, amt = E.parseAmount(v), c = ph ? { label: ph.name, left: ph.rest } : nowEnv()?.cats.find((x: any) => x.id === cat), got = cat === "in"
+  const save = () => { if (!(amt > 0)) { SFX.no(); setErr("Type an amount."); return } if (amt > 1e5) { SFX.no(); setErr("That is too much for one entry."); return } if (!got) E.store.set("runway-lastcat", cat); const s = { id: E.newId(), d: day === "today" ? E.todayStr() : E.addDays(E.todayStr(), -1), cat, ...(got && { dir: "in" }), amt: E.cents(amt), ...(note.trim() && { note: note.trim().slice(0, 60) }) }; SFX.ok(); close(); E.queueSpend(s); toast(got ? `${eurAuto(s.amt)} received` : `${eurAuto(s.amt)} added to ${ph ? ph.name : E.flexLabel(cat)}`, { action: { label: "Undo", onClick: () => { SFX.erase(); E.queueDelete(s.id) } } }) }
   return <form className="sheet" onSubmit={(e) => { e.preventDefault(); save() }}><Title>Add cash</Title><Amount v={v} set={(s) => { setErr(""); setV(s) }} label="Amount in euros" />
-    <div className="wrapc" role="group" aria-label="Pocket">{[...E.PLAN.flex, { id: "in", label: "Received" }].map((f: any) => <button key={f.id} type="button" className="chip" aria-pressed={cat === f.id} onClick={() => setCat(f.id)}>{f.label}</button>)}</div>
+    <div className="wrapc" role="group" aria-label="Pocket">{[...(ph ? [{ id: E.PLAN.flex[0].id, label: "Spent" }] : E.PLAN.flex), { id: "in", label: "Received" }].map((f: any) => <button key={f.id} type="button" className="chip" aria-pressed={cat === f.id} onClick={() => setCat(f.id)}>{f.label}</button>)}</div>
     <div className="wrapc" role="group" aria-label="Day">{(["today", "yesterday"] as const).map((d) => <button key={d} type="button" className="chip" aria-pressed={day === d} onClick={() => setDay(d)}>{d === "today" ? "Today" : "Yesterday"}</button>)}</div>
     <Input name="note" autoComplete="off" value={note} onChange={(e) => setNote(e.target.value)} placeholder="What for" aria-label="What for" />
     <p className={err ? "sm sig" : "sm dim"} role={err ? "alert" : undefined}>{err || (c ? `${c.label} has ${eurAuto(c.left ?? 0)}.` : got ? "Money that came in as cash." : " ")}</p>
@@ -67,13 +67,23 @@ function Bills({ nav }: { nav: Nav }) {
     <Sec title={`Coming in ${W.label}`}>{open.length ? open.map(line) : <Row title="All paid" />}</Sec><Sec title={`Paid in ${W.label}`}>{done.map(line)}</Sec>
     {W.recur.length > 0 && <Sec title="Is this a bill?">{W.recur.map((r: any) => <Row key={r.key} title={r.name} value={<M>{eurAuto(r.amt)}</M>} onClick={() => nav.open({ k: "repeat", id: r.key })} />)}</Sec>}</div>
 }
+/** One budget on the way to the salary: what is left of it, and what went out. */
+function Phase({ id, nav }: { id: string; nav: Nav }) {
+  const x = E.path()?.steps.find((y: any) => y.id === id)
+  if (!x) return <div className="sheet"><Title>These days are over</Title></div>
+  const list = [...E.classified().filter((c: any) => x.ids.includes(c.t.id)).map((c: any) => ({ id: c.t.id, d: c.t.d, n: c.t.who, amt: c.out, pay: true })), ...E.allSpends().filter((s: any) => !E.isIn(s) && s.d >= x.from && s.d <= x.to).map((s: any) => ({ id: s.id, d: s.d, n: s.note || "Cash", amt: s.amt, pay: false }))].sort((a, b) => (a.d < b.d ? 1 : -1))
+  return <div className="sheet"><div className="shead"><Title>{x.name}</Title><p className="sm dim">{stepDay(x)}</p></div>
+    <div className="lead"><Big className={x.rest < 0 ? "over" : ""}>{eur(Math.abs(x.rest), true)}</Big><p className="line">{x.rest < 0 ? "over" : <>left of {eur(x.budget, true)}. <b>{eurAuto(E.cents(x.rest / Math.max(1, x.days)))} a day</b></>}</p></div>
+    {list.length > 0 && <Sec title="Last out">{list.slice(0, 8).map((y) => <Row key={y.id} title={y.n} value={<><span className="dim">{E.shortDate(y.d)}</span> <M className="amt">{eurAuto(y.amt)}</M></>} onClick={() => nav.open({ k: y.pay ? "pay" : "spend", id: y.id })} />)}</Sec>}
+    <Button size="lg" onClick={() => nav.open({ k: "cash" })}>+ Cash</Button></div>
+}
 /** One pocket: what is left, and what went out of it. */
 function Pocket({ id, nav }: { id: string; nav: Nav }) {
   const ci = E.monthIndexOf(E.todayStr()), e = nowEnv(), c = e?.cats.find((x: any) => x.id === id), left = c?.left ?? 0
   if (!e || !c) return <div className="sheet"><Title>The plan has ended</Title></div>
   const list = [...E.bankIn(ci).filter((x: any) => x.counts && x.b === "everyday" && x.pocket === id).map((x: any) => ({ id: x.t.id, d: x.t.d, n: x.t.who, amt: x.out, pay: true })), ...E.spendsIn(ci).filter((x: any) => x.cat === id && !E.isIn(x)).map((x: any) => ({ id: x.id, d: x.d, n: x.note || "Cash", amt: x.amt, pay: false }))].sort((a, b) => (a.d < b.d ? 1 : -1))
-  return <div className="sheet"><div className="shead"><Title>{c.label}</Title><p className="sm dim">of {eur(c.budget)}</p></div>
-    <div className="lead"><Big className={left < 0 ? "over" : ""}>{eur(left, true)}</Big><p className="line">{left < 0 ? "over" : <>left. <b>{eurAuto(E.cents(left / Math.max(1, e.daysLeft)))} a day</b></>}</p></div>
+  return <div className="sheet"><div className="shead"><Title>{c.label}</Title>{!E.path() && <p className="sm dim">of {eur(c.budget)}</p>}</div>
+    <div className="lead"><Big className={left < 0 ? "over" : ""}>{eur(left, true)}</Big><p className="line">{E.path() ? "in this pocket" : left < 0 ? "over" : <>left. <b>{eurAuto(E.cents(left / Math.max(1, e.daysLeft)))} a day</b></>}</p></div>
     <Sec title="Last out">{list.slice(0, 5).map((x) => <Row key={x.id} title={x.n} value={<><span className="dim">{E.shortDate(x.d)}</span> <M className="amt">{eurAuto(x.amt)}</M></>} onClick={() => nav.open({ k: x.pay ? "pay" : "spend", id: x.id })} />)}</Sec>
     <div className="pair">{E.hasBank() && <Button size="lg" variant="outline" onClick={() => { E.setFilter({ b: "everyday", m: null, q: "" }); nav.go("payments") }}>All payments</Button>}<Button size="lg" onClick={() => nav.open({ k: "cash" })}>+ Cash</Button></div></div>
 }
@@ -186,8 +196,10 @@ function Recalc({ close }: { close: () => void }) {
 }
 
 export function SheetBody({ s, nav, close }: { s: Sheet; nav: Nav; close: () => void }) {
-  if ("id" in s) { if (s.k === "pocket") return <Pocket id={s.id} nav={nav} />; if (s.k === "conn") return <Conn id={s.id} nav={nav} />; const P = { card: CardBal, pay: Pay, manual: Manual, repeat: Repeat, spend: Spend }[s.k]; return <P id={s.id} close={close} /> }
+  if ("id" in s) { if (s.k === "phase") return <Phase id={s.id} nav={nav} />; if (s.k === "pocket") return <Pocket id={s.id} nav={nav} />; if (s.k === "conn") return <Conn id={s.id} nav={nav} />; const P = { card: CardBal, pay: Pay, manual: Manual, repeat: Repeat, spend: Spend }[s.k]; return <P id={s.id} close={close} /> }
   if (s.k === "cash") return <Cash close={close} />
+  if (s.k === "days") return <div className="sheet"><Title>Day by day</Title><Days nav={nav} /></div>
+  if (s.k === "fresh") return <div className="sheet"><Title>After the salary</Title><Fresh /></div>
   if (s.k === "months") return <div className="sheet"><Title>Month by month</Title><Months plan={both().plan} real={both().real} /></div>
   if (s.k === "whatif") return <div className="sheet"><Title>What if</Title><WhatIf nav={nav} /></div>
   return { quiet: <Quiet close={close} />, sound: <Sound />, bills: <Bills nav={nav} />, pin: <Pin />, manage: <Manage close={close} />, fix: <Fix nav={nav} close={close} />, changed: <Changed />, recalc: <Recalc close={close} /> }[s.k]

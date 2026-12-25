@@ -518,7 +518,7 @@ function watchWire(){
   var st = stAt(monthIndexOf(todayStr()), S);
   return { m: W.ym,
     bills: W.items.map(function(x){ return { n: x.name.slice(0, 60), t: x.terms.slice(0, 8), a: x.amount, d: x.day, k: x.k, o: x.once ? 1 : 0 }; }),
-    pockets: PLAN.flex.map(function(f){ var pa = pocketAcct(f.id); return pa ? { k: pa.a.k, n: f.label, b: Number(st[f.id]) || 0 } : null; }).filter(Boolean) };
+    pockets: PLAN.path ? [] : PLAN.flex.map(function(f){ var pa = pocketAcct(f.id); return pa ? { k: pa.a.k, n: f.label, b: Number(st[f.id]) || 0 } : null; }).filter(Boolean) };
 }
 async function postWatch(){
   if (!bankKey || !hasBank() || !PLAN || !S) return;
@@ -1388,6 +1388,136 @@ function navData(tk){
 }
 
 
+/* ─────────────────────────── the way to the salary ───────────────────────────
+   plan.path is a plan by date instead of by month: what is in the bank, everything
+   that still comes in or goes out in order, and the salary at the end of it. While a
+   plan has one it is the forecast; the monthly forecast further up is not used.
+
+     path: { from, start, steps:[
+               { id, d | when, name, amount, payee, by, sub },        money in (+) or out (-)
+               { id, from, to, name, amount, spend:true } ],          a budget for those days
+             salary: { d, low, high, confirmed, after:[ step ] } }
+
+   With the bank on this phone it runs from today's balance: a step the bank has shown
+   is done, and what is left of a budget is what still goes out. Without it, the plan's
+   own figures stand. */
+function pathCalc(P, today, bal, pays, cash){
+  var live = bal !== null && bal !== undefined, used = {}, run = live ? bal : P.start, plan = P.start;
+  pays = live ? pays.slice().sort(function(a, b){ return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; }) : [];
+  function has(p, terms){ return terms.some(function(w){ return (' ' + p.words + ' ').indexOf(' ' + w + ' ') > -1; }); }
+  /* What the bank has shown of one step: by its payee, or by its amount when it has none. */
+  function seen(x, near){
+    var want = Math.abs(x.amount), paid = 0, ids = [];
+    var lo = near ? addDays(near, -4) : P.from, hi = near ? addDays(near, 12) : '9999';
+    pays.forEach(function(p){
+      if (used[p.id] || p.d < P.from || p.d < lo || p.d > hi || (p.amt > 0) !== (x.amount > 0) || paid >= want * 0.9) return;
+      var a = Math.abs(p.amt), like = Math.abs(a - want) <= want * (x.amount > 0 ? 0.06 : 0.01);
+      if (x.terms && x.terms.length ? !has(p, x.terms) && !(x.amount > 0 && like) : !like) return;
+      used[p.id] = 1; paid = cents(paid + a); ids.push(p.id);
+    });
+    return { paid: paid, ids: ids, done: paid >= want * 0.9 };
+  }
+  var salary = P.salary, came = live ? pays.filter(function(p){ return p.amt >= salary.low * 0.5; })[0] : null;
+  if (came) used[came.id] = 1;
+  var steps = P.steps.map(function(x){ return Object.assign({}, x); });
+  steps.forEach(function(x){
+    if (x.spend) return;
+    var s = live ? seen(x, x.d) : { paid: 0, ids: [], done: false };
+    x.paid = s.paid; x.ids = s.ids; x.done = s.done;
+    x.left = s.done ? 0 : cents(x.amount - (x.amount > 0 ? s.paid : -s.paid));
+    x.over = s.done && x.amount < 0 ? cents(Math.max(0, s.paid + x.amount)) : 0;
+    x.late = live && !x.done && !!(x.by || x.d) && today > (x.by || addDays(x.d, 3));
+  });
+  var after = salary.after.map(function(x){
+    var y = Object.assign({}, x), whole = y.restOf && steps.filter(function(s){ return s.id === y.restOf; })[0];
+    /* More paid on the first part means less left of the rest. */
+    if (whole && whole.over) y.amount = cents(Math.min(0, y.amount + whole.over));
+    var s = came && y.amount ? seen(y, null) : { paid: 0, done: false };
+    y.done = !y.amount || s.done; y.left = y.done ? 0 : cents(y.amount + s.paid);
+    return y;
+  });
+  steps.forEach(function(x){
+    if (!x.spend) return;
+    var card = 0, atm = 0, notes = 0, ids = [];
+    if (live){
+      pays.forEach(function(p){ if (used[p.id] || !p.everyday || p.d < x.from || p.d > x.to) return; if (p.atm) atm += -p.amt; else card += -p.amt; ids.push(p.id); });
+    }
+    cash.forEach(function(c){ if (c.d >= x.from && c.d <= x.to) notes += c.amt; });
+    x.ids = ids; x.budget = -x.amount;
+    x.spent = cents(card + notes + Math.max(0, atm - notes));
+    x.rest = cents(x.budget - x.spent);
+    /* What the bank still loses to these days. Cash from before the plan is spent too, but
+       it does not make the bank any fuller, so it never makes the end look better. */
+    x.bank = cents(x.budget - card - atm);
+    x.done = today > x.to; x.now = today >= x.from && today <= x.to;
+    x.left = x.done ? 0 : -Math.max(0, x.bank);
+    x.days = x.done ? 0 : daysFrom(today > x.from ? today : x.from, x.to) + 1;
+  });
+  var low = null, first = null;
+  steps.forEach(function(x){
+    plan = cents(plan + x.amount); x.plan = plan;
+    run = cents(run + (live ? x.left : x.amount)); x.after = run;
+    if (x.done && live) return;
+    if (!low || run < low.after) low = x;
+    if (run < 0 && !first) first = x;
+  });
+  /* Money that still has to come in, and the first day it would be missed. */
+  var waits = steps.filter(function(x){ return x.amount > 0 && !(live && x.done); }).map(function(x){
+    var i = steps.indexOf(x), miss = steps.slice(i).filter(function(y){ return !(live && y.done) && y.after - (live ? x.left : x.amount) < 0; })[0];
+    return { step: x, before: miss ? miss.d || miss.to || null : null };
+  });
+  var owed = cents(after.reduce(function(t, x){ return t + (live ? x.left : x.amount); }, 0));
+  var end = run, gap = came || !live ? 0 : cents(end - plan);
+  /* What made the difference with the plan, the rest of it in one line. */
+  var why = [];
+  steps.forEach(function(x){
+    var d = 0;
+    if (x.spend) d = x.done ? x.bank : Math.min(0, x.bank);
+    else if (live && x.done) d = cents(x.amount > 0 ? x.paid - x.amount : -(x.paid + x.amount));
+    if (Math.abs(d) >= 1) why.push({ name: x.name, amount: cents(d) });
+  });
+  var other = cents(gap - why.reduce(function(t, x){ return t + x.amount; }, 0));
+  if (live && !came && Math.abs(other) >= 1) why.push({ name: 'Not in the plan', amount: other });
+  return { live: live, steps: steps, after: after, salary: salary, came: came || null, end: end, planEnd: plan, gap: gap, why: Math.abs(gap) >= 1 ? why : [],
+    low: low, short: first && !came ? { step: first, by: cents(-Math.min(low.after, 0)) } : null, waits: waits,
+    fresh: { low: cents(came ? bal + owed : end + salary.low + owed), high: cents(came ? bal + owed : end + salary.high + owed) },
+    phase: steps.filter(function(x){ return x.spend && x.now; })[0] || steps.filter(function(x){ return x.spend && !x.done; })[0] || null };
+}
+var PATH = null;
+function path(){
+  if (!PLAN || !PLAN.path || !S) return null;
+  var cl = hasBank() ? classified() : null, day = todayStr(), sp = allSpends();
+  if (PATH && PATH.cl === cl && PATH.bank === BANK && PATH.man === MANUAL && PATH.s === S && PATH.plan === PLAN && PATH.day === day && PATH.sp === sp.length + '|' + SPENDS.length) return PATH.v;
+  var P = PLAN.path, off = function(x){ return x.sub && (S.subs || []).indexOf(x.sub) < 0; };
+  var ready = function(x){ return Object.assign({}, x, x.payee ? { terms: itemTerms(x) } : {}); };
+  var pays = (cl || []).filter(function(c){ return !c.own && !c.hidden && !c.bounced && !c.reverses && c.t.d >= P.from; }).map(function(c){
+    return { id: c.t.id, d: c.t.d, amt: c.t.amt, words: normText(c.t.who + ' ' + (c.t.desc || '')).join(' '), everyday: c.b === 'everyday' && c.counts, atm: c.atm };
+  });
+  var v = pathCalc(Object.assign({}, P, { steps: P.steps.filter(function(x){ return !off(x); }).map(ready),
+      salary: Object.assign({}, P.salary, { after: P.salary.after.filter(function(x){ return !off(x); }).map(ready) }) }),
+    day, cl ? inTheBank() : null, pays, sp.filter(function(s){ return !isIn(s); }));
+  PATH = { cl: cl, bank: BANK, man: MANUAL, s: S, plan: PLAN, day: day, sp: sp.length + '|' + SPENDS.length, v: v };
+  return v;
+}
+/* The flight on the same scene: a gate a week, the planet is the day of the salary. */
+function pathNav(R){
+  var P = PLAN.path, day = todayStr(), all = Math.max(1, daysFrom(P.from, P.salary.d)), gone = Math.max(0, daysFrom(P.from, day)), togo = Math.max(0, all - gone);
+  var n = Math.max(2, Math.round(all / 7)), p = R.came ? 1 : Math.min(0.97, gone / all), keys = [], cells = [], at = '';
+  for (var j = 0; j < n; j++) keys.push(shortDate(addDays(P.from, Math.round((j + 1) * all / n))));
+  R.steps.forEach(function(x){
+    var d = x.d || x.to; if (!d || (x.spend && d !== P.salary.d)) return;
+    var c = cells[cells.length - 1], low = x.after < 0 && !(R.live && x.done), done = R.came || (R.live ? x.done : d < day);
+    if (d !== at){ c = { key: String(ymdParts(d)[2]), d: d, done: true, low: false }; cells.push(c); at = d; }
+    c.done = c.done && done; c.low = c.low || low;
+  });
+  var next = cells.filter(function(c){ return !c.done; })[0];
+  cells = cells.map(function(c, i){ return { key: c.key, d: c.d, cls: c.low ? 'bad' : c === next ? 'now' : c.done ? 'ok' : '', mark: c.low ? '▲' : c.done ? '■' : c === next ? '▸' : i === cells.length - 1 ? '○' : '·' }; });
+  var sev = R.short ? 'off' : R.gap <= -25 ? 'dev' : 'on';
+  return { p: p, n: n, ci: Math.min(n - 1, Math.floor(p * n)), sev: sev, gap: R.gap, ahead: R.gap >= 25, cells: cells, left: n * (1 - p), dest: shortDate(P.salary.d), keys: keys, days: togo,
+    dev: sev === 'on' ? 0 : Math.max(0.22, Math.pow(Math.min(1, (R.short ? Math.max(R.short.by, -R.gap) : -R.gap) / 900), 0.6)),
+    say: (shortDate(P.salary.d) + (togo > 1 ? ' in ' + togo + ' days' : togo === 1 ? ' tomorrow' : ' any day')).toUpperCase() };
+}
+
 /* ─────────────────────────── quiet days ───────────────────────────
    A quiet day is a day with no everyday spending: no card payment, no cash. Bills,
    debt payments, savings and money in are not movement, so a rent day can be quiet.
@@ -1855,7 +1985,7 @@ async function askWrite(path, method, body, landed){
   return out && out.ok ? out : null;
 }
 function recalcDue(){
-  if (!PLAN || !PLAN.asOf || !ME || lc(ME) !== lc(PLAN.people.owner)) return null;
+  if (!PLAN || PLAN.path || !PLAN.asOf || !ME || lc(ME) !== lc(PLAN.people.owner)) return null;
   var d = todayStr(), ci = monthIndexOf(d);
   var i = inRange(ci) && d === monthBounds(ci).last ? ci : Number(d.slice(8, 10)) <= 7 ? ci - 1 : -1;
   if (!inRange(i)) return null;
@@ -1880,6 +2010,7 @@ function cutEveryday(st){
   return st;
 }
 function fixes(){
+  if (PLAN.path) return null;
   var now = shortOf(S);
   if (!now) return null;
   var a = cutEveryday(Object.assign({}, S));
@@ -2664,10 +2795,11 @@ export {
   dayLabel, daysFrom, disconnectBank, envelope, fixes, flexLabel, flexTotal, fmt, fmtAmt, fmtLeft,
   forgetPhone, hasBank, inRange, inTheBank, isIn, lc, loadBanks, logoOf, LOGOS, MANUAL, manualAccounts,
   manualBal, ME, model, monthIndexOf, monthLabel, motherCheck, navData, newId, noticeOpen, noticeRead,
-  onTrack, openPin, ordinal, otherName, parseAmount, payeeName, payeeOf, payFilter, PHASE, pinDraft, pinKey,
-  pinSubmit, PLAN, playAnswer, pocketOfAcct, postManual, push, qDays, queueDelete, queueSpend, quiet,
-  quietCheck, quietRank, quietReport, quietScan, RC_FEELS, rcChanged, rcDraft, RECALC, recalcCheck, recalcDue,
-  REMOTE, resetAll, S, savingsAsk, sendAnswer, sendAsk, sendRecalc, sendStatus, setCountry, setFilter, setMe,
-  setPage, setSheet, setState, SFX, shortDate, shortOf, spendsIn, start, startRecalc, store, sum, syncedAt,
-  syncNow, tagWrite, toAnswer, todayStr, toHear, undoFor, useCode, useFix, visiblePayments, watch,
+  onTrack, openPin, ordinal, otherName, parseAmount, path, pathNav, payeeName, payeeOf, payFilter, PHASE,
+  pinDraft, pinKey, pinSubmit, PLAN, playAnswer, pocketOfAcct, postManual, push, qDays, queueDelete,
+  queueSpend, quiet, quietCheck, quietRank, quietReport, quietScan, RC_FEELS, rcChanged, rcDraft, RECALC,
+  recalcCheck, recalcDue, REMOTE, resetAll, S, savingsAsk, sendAnswer, sendAsk, sendRecalc, sendStatus,
+  setCountry, setFilter, setMe, setPage, setSheet, setState, SFX, shortDate, shortOf, spendsIn, start,
+  startRecalc, store, sum, syncedAt, syncNow, tagWrite, toAnswer, todayStr, toHear, undoFor, useCode, useFix,
+  visiblePayments, watch,
 };

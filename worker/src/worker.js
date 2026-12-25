@@ -583,7 +583,8 @@ export async function recalcPing(env, now = new Date()) {
       try {
         const plan = await readDoc(env, k.name);
         const owner = plan && plan.people && plan.people.owner;
-        if (!owner || !plan.asOf || !Array.isArray(plan.months)) continue;
+        // A plan by date (plan.path) has no months to close.
+        if (!owner || plan.path || !plan.asOf || !Array.isArray(plan.months)) continue;
         const [ay, am] = String(plan.asOf).split('-').map(Number);
         const i = (y - ay) * 12 + (mo - am);
         if (i < 0 || i >= plan.months.length) continue;

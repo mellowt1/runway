@@ -46,6 +46,7 @@ button.row:active, .cell:active { background: var(--press); } @media (hover: hov
 /* The flight fills the top of the page, edge to edge; the words and keys stand under it. */
 .fly { gap: 14px; } .space { --up: calc(env(safe-area-inset-top) + 14px); position: relative; height: max(410px, calc(100svh - env(safe-area-inset-bottom) - 352px)); margin: calc(var(--up) * -1) -20px 0; padding: var(--up) 20px 0; background: var(--tube); } .space > * { position: relative; }
 .space.less { height: max(360px, calc(100svh - env(safe-area-inset-bottom) - 414px)); }
+.space.wait { height: max(340px, calc(100svh - env(safe-area-inset-bottom) - 436px)); }
 .space canvas { position: absolute; inset: 0; width: 100%; height: 100%; } .space::after { content: ""; position: absolute; inset: auto 0 0; height: 36px; background: linear-gradient(to bottom, transparent, var(--ground)); }
 .route { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 8px 4px; border: 2px solid var(--rule); border-top: 0; font: 400 13px/1.3 var(--font-label); text-align: center; color: var(--dim); } .route span { display: grid; } .route .kept { color: var(--ink); } .route .now { color: var(--hi); } .route .lost { color: var(--amber); }
 .months { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; padding-top: 14px; } .months button { display: grid; gap: 4px; padding-bottom: 3px; color: var(--dim); font: 400 13px/1.5 var(--font-label); }
@@ -119,3 +120,6 @@ button.row:active, .cell:active { background: var(--press); } @media (hover: hov
 .acct { padding-bottom: 12px; } .acct .row { min-height: 40px; } .note { white-space: pre-line; overflow-wrap: anywhere; }
 .step { display: flex; align-items: center; gap: 10px; min-height: 60px; } .step .t { flex: 1; min-width: 0; } .step small { display: block; font: 400 13px/1.3 var(--font-label); letter-spacing: 0.05em; color: var(--dim); } .step .chip { width: 48px; } .step .m { min-width: 66px; text-align: center; }
 .cardart.none { display: grid; place-items: center; height: 38px; border: 2px solid var(--rule-2); color: var(--dim); } .cardart.none.big { height: 72px; }
+
+/* The way to the salary, day by day */
+.days { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; } .dayhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 4px; border-bottom: 2px dashed var(--rule); } .dayhead h3 { font: 400 14px/1.3 var(--font-label); letter-spacing: 0.08em; color: var(--dim); } .dayhead .warn { color: var(--amber); } .cell.rest .m, .cell.rest .tank { opacity: 0.55; }

@@ -78,7 +78,8 @@ Plan and state are cached in `localStorage`, so the app opens instantly and stil
 
 See `seed.example.json`. A few fields carry weight:
 
-- `months` — the whole forecast is driven by this list. Add a month and every screen follows.
+- `path` — a plan by date, up to the next salary: every step in order, budgets for a stretch of days, and what the salary has to pay first. While a plan has one, Forecast and Today follow it and the monthly forecast (`months`, the What if menu, the month-end questions) is not shown. With the bank connected it runs from today's balance, and a step is done when the bank shows its payment.
+- `months` — the monthly forecast is driven by this list. Add a month and every screen follows.
 - `salary.from` and `extras[].from` — the month an amount starts counting, using a `months` key.
 - `bridge` — who covers a month below zero (`month`), up to how much (`max`), and the words used for it. The forecast adds only what brings that month back to zero; any month still below zero is shown as not covered.
 - `flex` — the budgets on the What if menu. Each needs `min`, `max`, `step` and `plan`.

@@ -10,7 +10,7 @@ const ears = new Set<() => void>()
 export const redraw = () => { tick++; ears.forEach((f) => f()) }
 export const useEngine = () => useSyncExternalStore((f) => (ears.add(f), () => ears.delete(f)), () => tick)
 
-export type Sheet = { k: "cash" | "quiet" | "sound" | "bills" | "months" | "whatif" | "pin" | "manage" | "fix" | "changed" | "recalc" } | { k: "pocket" | "conn" | "card" | "pay" | "manual" | "repeat" | "spend"; id: string }
+export type Sheet = { k: "cash" | "quiet" | "sound" | "bills" | "months" | "whatif" | "pin" | "manage" | "fix" | "changed" | "recalc" | "days" | "fresh" } | { k: "pocket" | "conn" | "card" | "pay" | "manual" | "repeat" | "spend" | "phase"; id: string }
 /** What every screen gets: where to go and what to open. */
 export type Nav = { go: (page: string) => void; open: (s: Sheet) => void }
 
@@ -32,8 +32,8 @@ export const longDay = (d: string) => { const [y, m, n] = d.split("-").map(Numbe
 export const dayNo = (d: string) => Number(d.slice(8))
 
 /** The logo beside a bill or a bank. It comes from the Worker (see logos in engine.js); without one, the first letter. */
-export function Logo({ name }: { name: string }) {
-  const all = [...E.PLAN.fixed, ...E.PLAN.subs, ...E.PLAN.loans], who = all.find((x: any) => x.name === name)?.payee ?? name, img = E.logoOf(who) ?? E.logoOf(name)
+export function Logo({ name, payee }: { name: string; payee?: string | string[] }) {
+  const all = [...E.PLAN.fixed, ...E.PLAN.subs, ...E.PLAN.loans], who = all.find((x: any) => x.name === name)?.payee ?? name, img = E.logoOf(payee ?? who) ?? E.logoOf(name)
   return <span className="logo" aria-hidden>{img ? <img src={img} alt="" /> : <b>{name[0]}</b>}</span>
 }
 /** Two or three keys in a row; each opens a submenu. */
@@ -43,6 +43,8 @@ export const Keys = ({ list }: { list: { l: string; v: ReactNode; go: () => void
 export type Card = { id: string; name: string; bank: string; bal: number | null; asOf: string | null; old: boolean }
 export const cards = (): Card[] => (E.PLAN.bank?.cards ?? []).map((c: any) => { const m = E.MANUAL[c.id]; return { ...c, bal: m ? m.bal : null, asOf: m?.asOf ?? null, old: !!m && E.daysFrom(m.asOf, E.todayStr()) > 31 } })
 export function CardArt({ id, name, big }: { id: string; name: string; big?: boolean }) { const img = E.LOGOS?.cards?.[id]; return img ? <img className={`cardart ${big ? "big" : ""}`} src={img} alt="" /> : <span className={`cardart none ${big ? "big" : ""}`} aria-hidden>{name[0]}</span> }
+/** The day of a step on the way to the salary, in a few letters. */
+export const stepDay = (x: any): string => x.when ?? (x.spend ? (x.from.slice(0, 7) === x.to.slice(0, 7) ? `${dayNo(x.from)} to ${E.shortDate(x.to)}` : `${E.shortDate(x.from)} to ${E.shortDate(x.to)}`) : E.shortDate(x.d))
 /** This month's budgets, or null once today is outside the months of the plan. */
 export const nowEnv = () => { const i = E.monthIndexOf(E.todayStr()); return E.inRange(i) ? E.envelope(i) : null }
 /** Everything held at one bank: its connected accounts and the savings typed in for it. */

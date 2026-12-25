@@ -15,6 +15,22 @@ export const names = {
   big: "Garden Centre", oneOff: "Bike Repair", logos: { list: [{ m: ["landlord"], img: DOT }, { m: ["first bank"], img: DOT }], cards: { cardg: DOT } },
 }
 
+/** The same made-up money with a plan by date: `d[plan].path`, starting today. */
+export function way(d, code, now = new Date()) {
+  const on = (n) => { const x = new Date(now); x.setDate(x.getDate() + n); return day(x) }, B = d["bank:" + code], P = d["plan:" + code]
+  const held = B.conns.flatMap((c) => c.accounts).reduce((t, a) => t + a.bal, 0) + P.bank.manual.reduce((t, m) => t + m.bal, 0)
+  d["banktx:" + code].list = d["banktx:" + code].list.filter((t) => t.d < on(0))
+  P.path = { from: on(0), start: Math.round(held * 100) / 100, steps: [
+    { id: "aunt", when: "Expected", by: on(4), name: "Aunt Jo", amount: 700 },
+    { id: "card1", when: "Soon", by: on(5), name: "Card Co, first part", amount: -900, payee: ["Card Co"] },
+    { id: "power", d: on(3), name: "Power Company", amount: -118, payee: ["Power Company"] },
+    { id: "eat", from: on(0), to: on(4), name: "Food at home", short: "Food", amount: -100, spend: true },
+    { id: "trip", from: on(5), to: on(12), name: "The coast", amount: -200, spend: true },
+    { id: "rent", d: on(8), name: "Rent", amount: -1000, payee: ["Landlord"] },
+    { id: "gym", d: on(9), name: "Gym", amount: -34.5, payee: ["City Gym"], sub: "gym" }],
+    salary: { d: on(20), low: 3000, high: 3200, confirmed: false, after: [{ id: "card2", name: "Card Co, the rest", amount: -400, payee: ["Card Co"], restOf: "card1" }, { id: "loan", name: "Loan", amount: -500 }] } }
+}
+
 export function docs(code, N = names, now = new Date()) {
   const today = day(now), y = now.getFullYear(), mo = now.getMonth()
   const back = (n, h = 12) => { const d = new Date(now); d.setDate(d.getDate() - n); d.setHours(h, 14, 0, 0); return d }

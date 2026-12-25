@@ -4,7 +4,7 @@
 import { NOZZLES, SHIP, type V } from "./nostromo"
 import { E, SFX } from "./ui"
 
-type State = { p: number; n: number; ci: number; sev: "on" | "dev" | "off"; dev: number; left: number; dest: string; keys: string[] }
+type State = { p: number; n: number; ci: number; sev: "on" | "dev" | "off"; dev: number; left: number; dest: string; keys: string[]; say?: string }
 
 const BG = "#020a05", INK = "#a8e6a1", HI = "#e2f7de", AMBER = "#eeb868", RED = "#ff6a55"
 const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
@@ -161,7 +161,7 @@ export function voyage(cv: HTMLCanvasElement) {
     const say = (s: string, x: number, y: number, c: string) => { g.strokeText(s, x, y); g.fillStyle = c; g.fillText(s, x, y) }
     g.globalAlpha = clamp((T - LOCK * 0.8) / 400)
     if (mark) say(mark[2].toUpperCase(), mark[0], mark[1] - 6, HI)
-    g.textAlign = "right"; say(st.p >= 1 ? "ARRIVED" : `${st.dest.toUpperCase()} IN ${st.left.toFixed(1)} MONTHS`, W - 20, Math.min(H - 30, cy / Q + r / Q + 26), INK); g.globalAlpha = 1
+    g.textAlign = "right"; say(st.p >= 1 ? "ARRIVED" : st.say ?? `${st.dest.toUpperCase()} IN ${st.left.toFixed(1)} MONTHS`, W - 20, Math.min(H - 30, cy / Q + r / Q + 26), INK); g.globalAlpha = 1
 
     // The film computer's tones, in step with the sight: closing in it climbs, then the chirp; off the course it falls.
     const cues: [number, string][] = [[0, "4"], [130, "3"], [260, "1"], [390, "0"], ...(st.dev ? ([[620, "1"], [820, "3"], [1020, "4"]] as [number, string][]) : [])]
@@ -173,4 +173,4 @@ export function voyage(cv: HTMLCanvasElement) {
   document.addEventListener("visibilitychange", kick); addEventListener("resize", kick); document.fonts?.ready.then(kick)
   return { set: (s: State) => { st = s; kick() }, stop: () => { cancelAnimationFrame(raf); raf = 1; document.removeEventListener("visibilitychange", kick); removeEventListener("resize", kick) } }
 }
-export const course = () => E.navData(E.onTrack())
+export const course = () => { const R = E.path(); return R ? E.pathNav(R) : E.navData(E.onTrack()) }

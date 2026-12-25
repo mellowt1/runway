@@ -63,6 +63,17 @@
     { "id": "t2", "title": "A call", "meta": "1-555-0100", "tel": "+15550100", "due": "2026-02-28", "dueLabel": "By 28 Feb", "detail": "The only row that gets a deadline chip." }
   ],
 
+  "path": {
+    "_comment": "Optional: a plan by date. While it is here it is the forecast, and the monthly one is not used. Steps are in order; money in is positive. A step has a day (d) or a word (when, with by: the last good day); a budget has from, to and spend. payee tells the bank sync which payment it is; sub ties it to a subscription.",
+    "from": "2026-02-01", "start": 1000,
+    "steps": [
+      { "id": "gift", "when": "Expected", "by": "2026-02-05", "name": "Someone", "amount": 100 },
+      { "id": "rent", "d": "2026-02-03", "name": "Rent", "amount": -500, "payee": ["Landlord"] },
+      { "id": "food", "from": "2026-02-01", "to": "2026-02-20", "name": "Food at home", "short": "Food", "amount": -200, "spend": true }
+    ],
+    "salary": { "d": "2026-02-20", "low": 2000, "high": 2100, "confirmed": false, "after": [{ "id": "loan", "name": "A loan", "amount": -300 }] }
+  },
+
   "script": { "eyebrow": "Ask every time", "quote": "“The sentence worth repeating.”", "note": "A line under it." },
 
   "paul": ["What the other person is handling", "One per line"],
