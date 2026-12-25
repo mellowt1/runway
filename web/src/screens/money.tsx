@@ -54,9 +54,9 @@ export function Subs({ nav, from }: { nav: Nav; from: string }) {
   const cur = E.model(E.S), base = E.model(E.BASE), live = E.PLAN.subs.filter((s: any) => !s.cancelled), gone = E.PLAN.subs.filter((s: any) => s.cancelled)
   const flip = (id: string, on: boolean) => { E.setState({ ...E.S, subs: on ? [...E.S.subs, id] : E.S.subs.filter((x: string) => x !== id) }); on ? SFX.ok() : SFX.erase(); E.push() }
   return <Page nav={nav} back={from} title="Subscriptions" big={eur(cur.subsT, true)} line={<>a month, <b>{eur(cur.subsT * 12)} a year.</b></>}>
-    <div className="panel">{live.map((s: any) => { const on = E.S.subs.includes(s.id); return <label key={s.id} className="srow ty"><span className={`t ${on ? "" : "dim"}`}>{s.name}</span><span className="leader" /><M className={on ? "" : "dim"}>{eur(s.amount, true)}</M><Switch checked={on} onCheckedChange={(v) => flip(s.id, v)} aria-label={`Keep ${s.name}`} /></label> })}</div>
+    <div className="panel">{live.map((s: any) => { const on = E.S.subs.includes(s.id); return <label key={s.id} className="srow ty"><Logo name={s.name} /><span className={`t ${on ? "" : "dim"}`}>{s.name}</span><span className="leader" /><M className={on ? "" : "dim"}>{eur(s.amount, true)}</M><Switch checked={on} onCheckedChange={(v) => flip(s.id, v)} aria-label={`Keep ${s.name}`} /></label> })}</div>
     {cur.subsT !== base.subsT && <Result was={base.end} now={cur.end} last={E.PLAN.months.at(-1).label} />}
-    {gone.length > 0 && <Sec title="Cancelled"><div className="panel">{gone.map((s: any) => <Row key={s.id} title={s.name} value={<M className="dim">{eur(s.amount, true)}</M>} />)}</div></Sec>}
+    {gone.length > 0 && <Sec title="Cancelled"><div className="panel">{gone.map((s: any) => <Row key={s.id} className="lrow" title={<><Logo name={s.name} /><span className="nm">{s.name}</span></>} value={<M className="dim">{eur(s.amount, true)}</M>} />)}</div></Sec>}
   </Page>
 }
 

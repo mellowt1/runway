@@ -2498,12 +2498,12 @@ var LOGOS = null;
 function logosName(){ return 'runway-logos-' + CODE; }
 async function loadLogos(){
   var kept = store.get(logosName());
-  if (kept && kept.pack){ LOGOS = kept.pack; if (Date.now() - kept.at < 7 * 864e5) return; }
+  if (kept && kept.pack){ LOGOS = kept.pack; if (kept.v === VERSION && Date.now() - kept.at < 864e5) return; }
   try {
     var res = await apiFetch('/api/logos/' + CODE, null, T_READ);
     if (!res.ok) return;
     LOGOS = await res.json();
-    store.set(logosName(), { at: Date.now(), pack: LOGOS });
+    store.set(logosName(), { at: Date.now(), v: VERSION, pack: LOGOS });
     render();
   } catch(e){}
 }

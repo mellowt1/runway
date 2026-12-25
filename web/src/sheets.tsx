@@ -60,7 +60,7 @@ function Bills({ nav }: { nav: Nav }) {
   if (!W) return <div className="sheet"><Title>Bills</Title><p className="sm dim">This needs the bank.</p></div>
   const open = W.items.filter((x: any) => !x.done).sort((a: any, b: any) => ((a.due || "9") < (b.due || "9") ? -1 : 1)), done = W.items.filter((x: any) => x.done).sort((a: any, b: any) => (a.paid[0].d < b.paid[0].d ? 1 : -1))
   const bad = (x: any) => x.bounced || x.late
-  const when = (x: any) => (x.done ? E.ordinal(dayNo(x.paid[0].d)) : x.bounced ? "Came back" : x.late ? "Late" : !x.due ? "No day known" : x.due === today ? "Today" : E.ordinal(dayNo(x.due)))
+  const when = (x: any) => (x.done ? E.ordinal(dayNo(x.paid[0].d)) : x.bounced ? "Came back" : x.late ? "Late" : !x.due ? "No day" : x.due === today ? "Today" : E.ordinal(dayNo(x.due)))
   const line = (x: any) => <Row key={x.name} className="lrow" title={<><Logo name={x.name} /><span className="nm">{E.billName(x)}</span></>} value={<><span className={bad(x) ? "sig" : "dim"}>{when(x)}</span> <M className="amt">{eurAuto(x.done ? x.amount : x.left)}</M></>} onClick={x.done ? () => nav.open({ k: "pay", id: x.paid[0].id }) : undefined} />
   return <div className="sheet"><div className="shead"><Title>Bills</Title><p className="sm dim">{eur(W.toGo, true)} to go, {W.done} of {W.items.length} paid</p></div>
     {W.short.map((s: any) => <div key={s.k} className="panel"><Need title={`Move ${eurAuto(s.by)} to ${s.acct.replace(" ··", " ")}`} sub={`${eurAuto(s.need)} goes out by ${E.shortDate(s.last)}`} /></div>)}

@@ -8,7 +8,7 @@ export const DOT = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAA
 
 export const names = {
   owner: "Sam", other: "Alex", bank: "First Bank", pocketBank: "Pocket Bank", card: "Card Co", cardIds: ["cardp", "cardg"],
-  fixed: [["Rent", "Landlord BV", 1120, 1], ["Energy", "Power Company", 118, 27], ["Health insurance", "Care Mutual", 141.2, 2], ["Internet", "Cable Works", 42.5, 21], ["Phone", "Mobile One", 23, 24], ["Water", "Water Board", 19, 26]],
+  fixed: [["Rent", "Landlord BV", 1120, 1], ["Energy", "Power Company", 118, 27], ["Health insurance", "Care Mutual", 141.2, 2], ["Internet", "Cable Works", 42.5, 21], ["Phone", "Mobile One", 23, 24], ["Water, sewers and the regional levy", "Water Board", 19, 26]],
   loan: ["Personal loan", "Lending House", 210, 3],
   subs: [["gym", "Gym", "City Gym", 34.5, 5], ["bike", "Bike rental", "Bike Rental", 19.9, 8], ["music", "Music", "Music Stream", 11.99, 12], ["tv", "Films", "Film Channel", 10.99, 14], ["cloud", "Storage", "Cloud Storage", 2.99, 18]],
   shops: { rf: ["Corner Market", "Green Grocer", "Bakery North", "Big Market"], ro: ["Cafe Central", "Cinema West", "Bar South"], rm: ["Book House", "Drug Store", "Rail Ticket"] },
