@@ -1531,7 +1531,7 @@ function pathCalc(P, today, bal, pays, cash){
   var other = cents(gap - why.reduce(function(t, x){ return t + x.amount; }, 0));
   if (live && !came && Math.abs(other) >= 1) why.push({ name: 'Not in the plan', amount: other });
   return { live: live, steps: steps, after: after, salary: salary, came: came || null, end: end, planEnd: plan, gap: gap, why: Math.abs(gap) >= 1 ? why : [],
-    low: low, short: first && !came ? { step: first, by: cents(-Math.min(low.after, 0)) } : null, waits: waits,
+    low: low, short: first && !came ? { step: first, by: cents(-Math.min(low.after, 0)), at: low.d || low.to || low.by || salary.d } : null, waits: waits,
     fresh: { low: cents(came ? bal + owed : end + salary.low + owed), high: cents(came ? bal + owed : end + salary.high + owed) },
     phase: steps.filter(function(x){ return x.spend && x.now; })[0] || steps.filter(function(x){ return x.spend && !x.done; })[0] || null };
 }

@@ -51,7 +51,7 @@ test('a payment the plan has no line for is behind the plan, and is named', () =
 
 test('below zero: the first day it happens and by how much at the worst', () => {
   const R = calc(plan(), '2030-03-02', 700, [], []);
-  assert.deepEqual([R.short.step.id, R.short.by], ['rent', 250]);
+  assert.deepEqual([R.short.step.id, R.short.by, R.short.at], ['rent', 250, '2030-03-10'], 'the amount goes with the day it is at its worst, not the first day');
 });
 
 test('a bill in two payments, and more paid on the first part than planned', () => {

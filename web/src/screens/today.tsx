@@ -14,7 +14,7 @@ function needs(nav: Nav) {
   const l: { t: string; go: () => void; calm?: boolean }[] = [], fx = E.fixes(), due = E.recalcDue(), note = E.noticeOpen(!!fx)
   if (fx) l.push({ t: `${fx.now.month.label} is ${eur(fx.now.by)} short`, go: () => nav.open({ k: "fix" }) })
   else if (note) l.push({ t: `Note from ${note.from || E.PLAN.people.other}`, go: () => nav.open({ k: "fix" }) })
-  const R = E.path(); if (R?.short) l.push({ t: `${eur(R.short.by)} short${R.short.step.d ? " on " + E.shortDate(R.short.step.d) : ""}`, go: () => nav.open({ k: "days" }) })
+  const R = E.path(); if (R?.short) l.push({ t: `${eur(R.short.by)} short by ${E.shortDate(R.short.at)}`, go: () => nav.open({ k: "days" }) })
   R?.waits.filter((w: any) => w.step.late).forEach((w: any) => l.push({ t: `Still waiting for ${w.step.name}`, go: () => nav.open({ k: "days" }) }))
   if (due) l.push({ t: `How did ${due.label} go?`, go: () => E.startRecalc(due) })
   E.savingsAsk().forEach((m: any) => l.push({ t: `Type the ${m.name} balance`, go: () => nav.open({ k: "manual", id: m.id }) }))

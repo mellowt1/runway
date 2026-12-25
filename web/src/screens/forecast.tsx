@@ -16,7 +16,7 @@ function Flight() {
 function Verdict() {
   const R = E.path(), tk = R ?? E.onTrack(), nd = course(), [why, setWhy] = useState(false)
   const head = nd.sev === "on" ? (nd.p >= 1 ? "Arrived" : "On course") : nd.sev === "dev" ? "Course deviation" : "Off course"
-  const sub = R?.short ? `Below zero ${R.short.step.d ? "on " + E.shortDate(R.short.step.d) : "on the way"}, ${eur(R.short.by)} short` : nd.sev === "on" ? (nd.ahead ? `${eur(nd.gap)} ahead of the plan` : "Kept to the plan") : `${eur(-nd.gap)} behind the plan`
+  const sub = R?.short ? `Below zero ${R.short.step.d ? "on " + E.shortDate(R.short.step.d) : "on the way"}, ${eur(R.short.by)} short${R.short.at !== R.short.step.d ? " by " + E.shortDate(R.short.at) : ""}` : nd.sev === "on" ? (nd.ahead ? `${eur(nd.gap)} ahead of the plan` : "Kept to the plan") : `${eur(-nd.gap)} behind the plan`
   return <div className={`panel log ${nd.sev === "on" ? "" : "dev"}`}>
     <button type="button" className={`verdict ${nd.sev === "on" ? "" : "dev"}`} aria-expanded={why} onClick={() => { setWhy(!why); SFX.readout() }}><b>{nd.sev === "on" ? "■" : "▲"} {head}</b><span className="rt"><span>{sub}</span><span>{tk.why.length ? (why ? "Hide ›" : "Why ›") : ""}</span></span></button>
     <div className="route" aria-hidden>{nd.cells.map((c: any, i: number) => <span key={c.key} className={c.cls.includes("bad") ? "lost" : c.cls.includes("now") ? "now" : i < nd.ci ? "kept" : ""}><b>{c.mark}</b>{c.key}</span>)}</div>
