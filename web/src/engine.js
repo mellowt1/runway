@@ -1535,6 +1535,16 @@ function pathCalc(P, today, bal, pays, cash){
     fresh: { low: cents(came ? bal + owed : end + salary.low + owed), high: cents(came ? bal + owed : end + salary.high + owed) },
     phase: steps.filter(function(x){ return x.spend && x.now; })[0] || steps.filter(function(x){ return x.spend && !x.done; })[0] || null };
 }
+/* Up to `through` a payment is in `start` already, unless it is one of the steps. A bill
+   with a payee is known by its payee only: a bus fare of about the same amount is not it. */
+function pathCounts(p, steps, through){
+  if (!through || p.d > through) return true;
+  return steps.some(function(x){
+    if (x.spend || (p.amt > 0) !== (x.amount > 0)) return false;
+    var named = x.terms && x.terms.length, like = Math.abs(p.amt - x.amount) <= Math.abs(x.amount) * (x.amount > 0 ? 0.06 : 0.01);
+    return named && x.terms.some(function(w){ return (' ' + p.words + ' ').indexOf(' ' + w + ' ') > -1; }) || like && (!named || x.amount > 0);
+  });
+}
 var PATH = null;
 function path(){
   if (!PLAN || !PLAN.path || !S) return null;
@@ -1545,11 +1555,7 @@ function path(){
   var steps = P.steps.filter(function(x){ return !off(x); }).map(ready);
   var pays = (cl || []).filter(function(c){ return !c.own && c.b !== 'save' && !c.hidden && !c.bounced && !c.reverses && c.t.d >= P.from; }).map(function(c){
     return { id: c.t.id, d: c.t.d, amt: c.t.amt, words: normText(c.t.who + ' ' + (c.t.desc || '')).join(' '), everyday: c.b === 'everyday' && c.counts, atm: c.atm };
-  }).filter(function(p){
-    return !P.through || p.d > P.through || steps.some(function(x){
-      return !x.spend && (p.amt > 0) === (x.amount > 0) && (Math.abs(p.amt - x.amount) <= Math.abs(x.amount) * 0.06 || (x.terms || []).some(function(w){ return (' ' + p.words + ' ').indexOf(' ' + w + ' ') > -1; }));
-    });
-  });
+  }).filter(function(p){ return pathCounts(p, steps, P.through); });
   var bank = cl ? inTheBank() : null, base = bank === null ? null : cents(pays.reduce(function(t, p){ return t + p.amt; }, P.start));
   var v = pathCalc(Object.assign({}, P, { steps: steps,
       salary: Object.assign({}, P.salary, { after: P.salary.after.filter(function(x){ return !off(x); }).map(ready) }) }),

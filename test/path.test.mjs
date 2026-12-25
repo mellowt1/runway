@@ -63,6 +63,17 @@ test('a bill in two payments, and more paid on the first part than planned', () 
   assert.equal(all.fresh.low, 1750, 'so it is the same after the salary');
 });
 
+test('already in the start: a small payment is not taken for a bill of about the same amount', () => {
+  const counts = new Function(fn('pathCounts') + '\nreturn pathCounts;')(), day = '2030-03-01', steps = [...plan().steps, { id: 'cover', name: 'Cover', amount: -10, terms: ['insurer'] }, { id: 'loan', name: 'Loan', amount: -200 }];
+  const seen = (d, amt, words) => counts(pay(d, amt, words, true), steps, day);
+  assert.equal(seen(day, -10, 'bus'), false, 'same amount, another payee');
+  assert.equal(seen(day, -9.9, 'insurer nv'), true);
+  assert.equal(seen(day, -200, 'someone'), true, 'a step without a payee goes by its amount');
+  assert.equal(seen(day, 495, 'someone'), true, 'money in goes by its amount');
+  assert.equal(seen(day, -100, 'market'), false, 'a budget is not a bill');
+  assert.equal(seen('2030-03-02', -10, 'bus'), true, 'after that day everything counts');
+});
+
 test('cash: what came out of a machine is not counted again when it is typed in', () => {
   const pays = [pay('2030-03-02', -50, 'atm', true, true)], cash = [{ d: '2030-03-02', amt: 30 }];
   assert.equal(calc(plan(), '2030-03-02', 950, pays, cash).phase.spent, 50);
