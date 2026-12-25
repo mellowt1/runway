@@ -765,6 +765,13 @@ export function applyTagChange(doc, body, by, at) {
       for (const k of Object.keys(doc.acct)) if (doc.acct[k].p === body.pocket) delete doc.acct[k];
       doc.acct[body.acct] = { p: body.pocket, by, at };
     } else return 'bad pocket';
+  } else if (typeof body.paid === 'string') {
+    // A bill someone says is paid: "2030-03|Gym", or "step|rent" for a plan by date.
+    if (!/^(\d{4}-\d{2}|step)\|[^\x00-\x1f<>]{1,60}$/.test(body.paid)) return 'bad bill';
+    doc.paid = doc.paid || {};
+    if (!body.on) delete doc.paid[body.paid];
+    else doc.paid[body.paid] = { by, at };
+    if (Object.keys(doc.paid).length > 600) return 'too many tags';
   } else if (typeof body.payee === 'string') {
     const p = payeeKey(body.payee);
     if (!p) return 'payee required';

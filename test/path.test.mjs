@@ -4,6 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { recalcPing } from '../worker/src/worker.js';
+import { applyTagChange } from '../worker/src/bank.js';
+import { billsLeft } from '../worker/src/watch.js';
 import { fakeKV } from './fake.mjs';
 
 const SRC = fs.readFileSync(new URL('../web/src/engine.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -89,4 +91,15 @@ test('the Worker: a plan by date is not asked to close its month', async () => {
     await recalcPing({ RUNWAY_KV: kv }, at);
     assert.equal(kv.doc('recalc:abc123') ? 1 : 0, asked);
   }
+});
+
+test('the Worker: a bill can be called paid and open again, and is then no longer watched', () => {
+  const doc = {};
+  assert.equal(applyTagChange(doc, { paid: '2030-03|Gym', on: true }, 'Sam', 'now'), null);
+  assert.deepEqual(doc.paid, { '2030-03|Gym': { by: 'Sam', at: 'now' } });
+  assert.equal(applyTagChange(doc, { paid: '2030-03|Gym', on: false }, 'Sam', 'now'), null);
+  assert.deepEqual(doc.paid, {});
+  for (const paid of ['Gym', '2030-03|', '2030-03|<b>', 'step|' + 'x'.repeat(61)]) assert.equal(applyTagChange(doc, { paid, on: true }, 'Sam', 'now'), 'bad bill');
+  const left = billsLeft([{ n: 'Gym', t: ['gym'], a: 30, p: 1 }, { n: 'Rent', t: ['landlord'], a: 700 }], [], '2030-03', new Set());
+  assert.deepEqual(left.map((x) => x.left), [0, 700]);
 });

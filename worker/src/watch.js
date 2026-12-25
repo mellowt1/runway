@@ -13,7 +13,7 @@
  * Each alert goes out once, to every phone that asked for alerts, never between 22:00
  * and 07:00 in the Netherlands (it waits for the next sync).
  *
- *   POST /api/watch/:code  <- { by, m, bills:[{ n, t, a, d, k, o }], pockets:[{ k, n, b }] }
+ *   POST /api/watch/:code  <- { by, m, bills:[{ n, t, a, d, k, o, p }], pockets:[{ k, n, b }] }
  *                             (device key required, routed from bank.js)
  *
  *   watch:<code>  { m, bills, pockets, by, at, sent:{ alertKey: 'YYYY-MM-DD' } }
@@ -118,7 +118,8 @@ export function findBounces(list, isBill) {
 /* What is still to go out of each bill this month: the month's debits fill the bills
    they name, the one whose amount matches first, as the page does. */
 export function billsLeft(bills, list, ym, skip) {
-  const items = bills.map((b) => ({ ...b, left: b.a }));
+  // p: the page knows it is paid (by hand, or the plan says so), whatever the bank shows.
+  const items = bills.map((b) => ({ ...b, left: b.p ? 0 : b.a }));
   const month = list
     .filter((t) => t.d.slice(0, 7) === ym && t.amt < 0 && !t.own && !skip.has(t.id))
     .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
@@ -147,7 +148,7 @@ export function findAlerts(doc, meta, list, p) {
   const out = [];
   const ym = p.date.slice(0, 7);
   const first = ym + '-01';
-  const bills = (doc.bills || []).filter((b) => doc.m === ym || !b.o);
+  const bills = (doc.bills || []).filter((b) => doc.m === ym || !b.o).map((b) => ({ ...b, p: doc.m === ym ? b.p : 0 }));
   const isBill = (t) => bills.some((b) => hits(t, b.t));
 
   const bounces = findBounces(list, isBill);
@@ -247,6 +248,7 @@ export async function handleWatch(request, env, code, json) {
       d: Number.isInteger(b && b.d) && b.d >= 1 && b.d <= 31 ? b.d : null,
       k: typeof (b && b.k) === 'string' && KEY.test(b.k) ? b.k : null,
       o: b && b.o ? 1 : 0,
+      ...(b && b.p && { p: 1 }),
     }))
     .filter((b) => b.n && Number.isFinite(b.a) && b.a > 0);
   const pockets = (Array.isArray(body.pockets) ? body.pockets : [])

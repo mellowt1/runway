@@ -59,11 +59,13 @@ export function WhatIf({ nav }: { nav: Nav }) {
 
 /** The way to the salary: what is left the day before it, what still has to come in, and what it leaves. */
 function Way({ nav, R }: { nav: Nav; R: any }) {
-  const wait = R.waits[0], next = R.steps.find((x: any) => !x.done && x.d && !x.spend), open = R.steps.filter((x: any) => !x.done && !x.spend).length, day = E.shortDate(R.salary.d)
+  const wait = R.waits[0], next = R.steps.find((x: any) => !x.done && !x.hand && x.d && !x.spend), open = R.steps.filter((x: any) => !x.done && !x.hand && !x.spend).length, day = E.shortDate(R.salary.d), less = R.off <= -25
+  const waiting = wait && <Need title={`Waiting for ${wait.step.name}`} sub={`${eur(wait.step.amount, true)}${wait.before ? `, needed before ${E.shortDate(wait.before)}` : ""}`} onClick={() => nav.open({ k: "days" })} />
   return <div className="screen fly">
-    <header className={`space ${wait && !R.came ? "wait" : ""}`}><Flight /><div className="top"><h1>Until the salary</h1></div>
+    <header className={`space ${less && wait ? "wait two" : less || (wait && !R.came) ? "wait" : ""}`}><Flight /><div className="top"><h1>Until the salary</h1></div>
       <div className="lead"><Big className={R.end < 0 && !R.came ? "over" : ""}>{R.came ? eur(R.fresh.low) : (R.end < 0 ? "−" : "") + eur(Math.abs(R.end))}</Big><p className="line ty">{R.came ? "left after the last bills. A clean slate." : <>left on {day}, before the salary</>}</p></div></header>
-    {wait && !R.came && <div className="panel"><Need title={`Waiting for ${wait.step.name}`} sub={`${eur(wait.step.amount, true)}${wait.before ? `, needed before ${E.shortDate(wait.before)}` : ""}`} onClick={() => nav.open({ k: "days" })} /></div>}
+    {less && <div className="panel"><Need title={`The bank has ${eur(-R.off)} less`} onClick={() => nav.open({ k: "days" })} />{wait && waiting}</div>}
+    {wait && !R.came && !less && <div className="panel">{waiting}</div>}
     <Verdict />
     <Keys list={[{ l: "Day by day", v: `${open} to go`, sub: next ? `next on ${E.shortDate(next.d)}` : "all done", go: () => nav.open({ k: "days" }) },
       { l: "After the salary", v: eur(R.fresh.low), sub: R.salary.confirmed || R.came ? day : "not confirmed", go: () => nav.open({ k: "fresh" }) }]} />
@@ -72,12 +74,13 @@ function Way({ nav, R }: { nav: Nav; R: any }) {
 const signed = (v: number) => (v > 0 ? "+" : "−") + eur(Math.abs(v), true)
 /** Every step in order: the day with what is left after it, and under it what comes in or goes out. */
 export function Days({ nav }: { nav: Nav }) {
-  const R = E.path(), groups: { t: string; l: any[] }[] = []
-  R.steps.filter((x: any) => !(R.live && x.done)).forEach((x: any) => { const t = stepDay(x), g = groups.at(-1); g && g.t === t ? g.l.push(x) : groups.push({ t, l: [x] }) })
-  const done = R.steps.filter((x: any) => R.live && x.done && !x.spend)
-  return <><div className="days">{groups.map((g) => { const a = g.l.at(-1).after; return <section key={g.t + g.l[0].id}><div className="dayhead ty"><h3>{g.t}</h3><M className={a < 0 ? "warn" : ""}>{a < 0 ? "−" : ""}{eur(Math.abs(a), true)} left</M></div>
-      {g.l.map((x: any) => <Row key={x.id} className="lrow" title={<><Logo name={x.name} payee={x.payee} /><span className="nm">{x.name}</span></>} sub={x.late ? "Not seen in the bank yet" : undefined} value={<M className={x.amount > 0 ? "okc" : ""}>{signed(!R.live ? x.amount : x.spend ? -Math.max(0, x.rest) : x.left)}</M>} onClick={x.spend ? () => nav.open({ k: "phase", id: x.id }) : undefined} />)}</section> })}</div>
-    {done.length > 0 && <section className="sec"><div className="sechead ty"><h2>Done</h2></div>{done.map((x: any) => <Row key={x.id} className="lrow" title={<><Logo name={x.name} payee={x.payee} /><span className="nm">{x.name}</span></>} value={<M className="dim">{signed(x.amount > 0 ? x.paid : -x.paid)}</M>} onClick={() => nav.open({ k: "pay", id: x.ids[0] })} />)}</section>}</>
+  const R = E.path(), W = E.watch(), groups: { t: string; l: any[] }[] = []
+  R.steps.filter((x: any) => !(R.live && x.done) && !x.hand).forEach((x: any) => { const t = stepDay(x), g = groups.at(-1); g && g.t === t ? g.l.push(x) : groups.push({ t, l: [x] }) })
+  const done = R.steps.filter((x: any) => R.live && (x.done || x.hand) && !x.spend)
+  return <>{Math.abs(R.off) >= 25 && <div className="panel"><Row title="The bank total" sub="against what this plan counts" value={<M className={R.off < 0 ? "warn" : ""}>{eur(Math.abs(R.off))} {R.off < 0 ? "lower" : "higher"}</M>} /></div>}<div className="days">{groups.map((g) => { const a = g.l.at(-1).after; return <section key={g.t + g.l[0].id}><div className="dayhead ty"><h3>{g.t}</h3><M className={a < 0 ? "warn" : ""}>{a < 0 ? "−" : ""}{eur(Math.abs(a), true)} left</M></div>
+      {g.l.map((x: any) => <Row key={x.id} className="lrow" title={<><Logo name={x.name} payee={x.payee} /><span className="nm">{x.name}</span></>} sub={x.late ? "Not seen in the bank yet" : undefined} value={<M className={x.amount > 0 ? "okc" : ""}>{signed(!R.live ? x.amount : x.spend ? -Math.max(0, x.rest) : x.left)}</M>} onClick={x.spend ? () => nav.open({ k: "phase", id: x.id }) : R.live && x.amount < 0 ? () => nav.open({ k: "bill", id: "step|" + x.id }) : undefined} />)}</section> })}</div>
+    {done.length > 0 && <section className="sec"><div className="sechead ty"><h2>Done</h2></div>{done.map((x: any) => <Row key={x.id} className="lrow" title={<><Logo name={x.name} payee={x.payee} /><span className="nm">{x.name}</span></>} value={<M className="dim">{signed(x.done ? (x.amount > 0 ? x.paid : -x.paid) : x.amount)}</M>} onClick={() => nav.open(x.done ? { k: "pay", id: x.ids[0] } : { k: "bill", id: "step|" + x.id })} />)}</section>}
+    {W && <div className="panel"><Row title={`Bills in ${W.label}`} value={`${W.done} of ${W.items.length} paid`} onClick={() => nav.open({ k: "bills" })} /></div>}</>
 }
 /** What the salary leaves once everything that waits for it is paid. */
 export function Fresh() {

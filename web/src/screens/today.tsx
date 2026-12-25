@@ -36,7 +36,7 @@ const Head = ({ nav, big, line, over }: { nav: Nav; big: string; line: React.Rea
   {sent && <p className={`sm pt-2 ${sent.warn ? "sig" : "dim"}`} role="status">{sent.text}</p>}</header> }
 /** Today on the way to the salary: the budget of these days, and the next payments of the plan. */
 function TodayWay({ nav, R }: { nav: Nav; R: any }) {
-  const locked = E.BANKINFO.conns > 0 && !E.bankKey, p = R.phase, open = R.steps.filter((x: any) => !x.done && !x.spend), n = open.length, next = open.filter((x: any) => x.amount < 0).slice(0, 3), over = p.rest < 0, Q = E.quiet(), { l: top, fx } = needs(nav), days = `${p.days} ${p.days === 1 ? "day" : "days"}`, bills = billNeeds()
+  const locked = E.BANKINFO.conns > 0 && !E.bankKey, p = R.phase, open = R.steps.filter((x: any) => !x.done && !x.hand && !x.spend), n = open.length, next = open.filter((x: any) => x.amount < 0).slice(0, 3), over = p.rest < 0, Q = E.quiet(), { l: top, fx } = needs(nav), days = `${p.days} ${p.days === 1 ? "day" : "days"}`, bills = billNeeds()
   useEffect(() => { SFX.alert(!!fx); return () => SFX.alert(false) }, [!!fx])
   return <div className="screen now">
     <Head nav={nav} over={over && !locked} big={locked ? "Locked" : eur(Math.abs(p.rest))} line={locked ? "The PIN shows what is left." : over ? <>over in {p.name}, {days} to go</> : <>{p.short ?? p.name} for {days}. <b>{eurAuto(E.cents(p.rest / Math.max(1, p.days)))} a day</b></>} />

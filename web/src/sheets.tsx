@@ -54,17 +54,26 @@ function Quiet({ close }: { close: () => void }) {
     <div className="cal" role="img" aria-label={`${Q.month.n} quiet days this month`}>{[..."MTWTFSS"].map((d, i) => <b key={i}>{d}</b>)}{Array.from({ length: lead }, (_, i) => <i key={"x" + i} className="x" />)}{days.map((d) => { const x = Q.at[d]; return <i key={d} className={d > today ? "f" : d === today ? "t" : x?.ok && x.q ? "q" : ""}>{dayNo(d)}</i> })}</div>
     <div className="panel"><Row title="This month" sub={Q.prev ? `${Q.prev.n} last month` : undefined} value={<M>{Q.month.n}</M>} /><Row title="In a row" sub={`Best ${E.qDays(Q.best)}`} value={<M>{Q.run}</M>} /><Row title={R.name} sub={R.next ? `${R.next.need} to ${R.next.name}` : "Top rank"} value={<M>{Q.total}</M>} />{Q.avg && Q.month.n > 0 && <Row title="Held back" sub={`${Q.month.n} days at ${eur(Q.avg)}, a usual day`} value={<M>≈ {eur(Q.month.n * Q.avg)}</M>} />}</div>{scan && <Button size="lg" variant="outline" onClick={() => { close(); setTimeout(() => E.quietScan(scan, true), 260) }}>[ Run the scan ]</Button>}</div>
 }
+/** One bill the bank has not shown: someone can say it is paid, and take that back. */
+function Bill({ id, close }: { id: string; close: () => void }) {
+  const st = E.path()?.steps.find((y: any) => "step|" + y.id === id), x = E.watch()?.all.find((y: any) => y.key === id) ?? (st && { name: st.name, amount: Math.abs(st.amount), hand: st.hand, due: st.d })
+  if (!x) return <div className="sheet"><Title>Sorted</Title></div>
+  const said = E.tags().paid?.[id], put = (on: boolean) => { close(); E.setPaid(id, on) }
+  return <div className="sheet"><div className="shead"><Title>{E.billName(x)}</Title>{x.due && <p className="sm dim">{E.shortDate(x.due)}</p>}</div>
+    <div className="lead"><Big>{eur(x.amount, true)}</Big><p className="line">{x.hand ? <>paid{said?.by ? `, says ${said.by}` : ""}. Not in the bank</> : "not seen in the bank"}</p></div>
+    {x.hand ? said && <Button size="lg" variant="outline" onClick={() => put(false)}>Not paid</Button> : <Button size="lg" onClick={() => put(true)}>It is paid</Button>}</div>
+}
 /** Every bill of the month in one menu: what is coming first, what is paid after it. */
 function Bills({ nav }: { nav: Nav }) {
   const W = E.watch(), today = E.todayStr()
   if (!W) return <div className="sheet"><Title>Bills</Title><p className="sm dim">This needs the bank.</p></div>
-  const open = W.items.filter((x: any) => !x.done).sort((a: any, b: any) => ((a.due || "9") < (b.due || "9") ? -1 : 1)), done = W.items.filter((x: any) => x.done).sort((a: any, b: any) => (a.paid[0].d < b.paid[0].d ? 1 : -1))
+  const open = W.items.filter((x: any) => !x.done).sort((a: any, b: any) => ((a.due || "9") < (b.due || "9") ? -1 : 1)), done = W.items.filter((x: any) => x.done).sort((a: any, b: any) => ((a.paid[0]?.d ?? "") < (b.paid[0]?.d ?? "") ? 1 : -1))
   const bad = (x: any) => x.bounced || x.late
-  const when = (x: any) => (x.done ? E.ordinal(dayNo(x.paid[0].d)) : x.bounced ? "Came back" : x.late ? "Late" : !x.due ? "No day" : x.due === today ? "Today" : E.ordinal(dayNo(x.due)))
-  const line = (x: any) => <Row key={x.name} className="lrow" title={<><Logo name={x.name} /><span className="nm">{E.billName(x)}</span></>} value={<><span className={bad(x) ? "sig" : "dim"}>{when(x)}</span> <M className="amt">{eurAuto(x.done ? x.amount : x.left)}</M></>} onClick={x.done ? () => nav.open({ k: "pay", id: x.paid[0].id }) : undefined} />
+  const when = (x: any) => (x.unseen ? "" : x.done ? (x.paid[0] ? E.ordinal(dayNo(x.paid[0].d)) : "By hand") : x.bounced ? "Came back" : x.late ? "Late" : !x.due ? "No day" : x.due === today ? "Today" : E.ordinal(dayNo(x.due)))
+  const line = (x: any) => <Row key={x.name} className="lrow" title={<><Logo name={x.name} /><span className="nm">{E.billName(x)}</span></>} value={<><span className={bad(x) ? "sig" : "dim"}>{when(x)}</span> <M className="amt">{eurAuto(x.done ? x.amount : x.left)}</M></>} onClick={() => nav.open(x.paid[0] && x.done && !x.hand ? { k: "pay", id: x.paid[0].id } : { k: "bill", id: x.key })} />
   return <div className="sheet"><div className="shead"><Title>Bills</Title><p className="sm dim">{eur(W.toGo, true)} to go, {W.done} of {W.items.length} paid</p></div>
     {W.short.map((s: any) => <div key={s.k} className="panel"><Need title={`Move ${eurAuto(s.by)} to ${s.acct.replace(" ··", " ")}`} sub={`${eurAuto(s.need)} goes out by ${E.shortDate(s.last)}`} /></div>)}
-    <Sec title={`Coming in ${W.label}`}>{open.length ? open.map(line) : <Row title="All paid" />}</Sec><Sec title={`Paid in ${W.label}`}>{done.map(line)}</Sec>
+    <Sec title={`Coming in ${W.label}`}>{open.length ? open.map(line) : <Row title="All paid" />}</Sec>{W.unseen.length > 0 && <Sec title="Not seen in the bank">{W.unseen.map(line)}</Sec>}<Sec title={`Paid in ${W.label}`}>{done.map(line)}</Sec>
     {W.recur.length > 0 && <Sec title="Is this a bill?">{W.recur.map((r: any) => <Row key={r.key} title={r.name} value={<M>{eurAuto(r.amt)}</M>} onClick={() => nav.open({ k: "repeat", id: r.key })} />)}</Sec>}</div>
 }
 /** One budget on the way to the salary: what is left of it, and what went out. */
@@ -196,7 +205,7 @@ function Recalc({ close }: { close: () => void }) {
 }
 
 export function SheetBody({ s, nav, close }: { s: Sheet; nav: Nav; close: () => void }) {
-  if ("id" in s) { if (s.k === "phase") return <Phase id={s.id} nav={nav} />; if (s.k === "pocket") return <Pocket id={s.id} nav={nav} />; if (s.k === "conn") return <Conn id={s.id} nav={nav} />; const P = { card: CardBal, pay: Pay, manual: Manual, repeat: Repeat, spend: Spend }[s.k]; return <P id={s.id} close={close} /> }
+  if ("id" in s) { if (s.k === "phase") return <Phase id={s.id} nav={nav} />; if (s.k === "pocket") return <Pocket id={s.id} nav={nav} />; if (s.k === "conn") return <Conn id={s.id} nav={nav} />; const P = { card: CardBal, pay: Pay, manual: Manual, repeat: Repeat, spend: Spend, bill: Bill }[s.k]; return <P id={s.id} close={close} /> }
   if (s.k === "cash") return <Cash close={close} />
   if (s.k === "days") return <div className="sheet"><Title>Day by day</Title><Days nav={nav} /></div>
   if (s.k === "fresh") return <div className="sheet"><Title>After the salary</Title><Fresh /></div>

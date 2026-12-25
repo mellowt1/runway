@@ -10,7 +10,7 @@ const ears = new Set<() => void>()
 export const redraw = () => { tick++; ears.forEach((f) => f()) }
 export const useEngine = () => useSyncExternalStore((f) => (ears.add(f), () => ears.delete(f)), () => tick)
 
-export type Sheet = { k: "cash" | "quiet" | "sound" | "bills" | "months" | "whatif" | "pin" | "manage" | "fix" | "changed" | "recalc" | "days" | "fresh" } | { k: "pocket" | "conn" | "card" | "pay" | "manual" | "repeat" | "spend" | "phase"; id: string }
+export type Sheet = { k: "cash" | "quiet" | "sound" | "bills" | "months" | "whatif" | "pin" | "manage" | "fix" | "changed" | "recalc" | "days" | "fresh" } | { k: "pocket" | "conn" | "card" | "pay" | "manual" | "repeat" | "spend" | "phase" | "bill"; id: string }
 /** What every screen gets: where to go and what to open. */
 export type Nav = { go: (page: string) => void; open: (s: Sheet) => void }
 

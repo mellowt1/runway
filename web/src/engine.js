@@ -356,7 +356,7 @@ function amtOk(out, a){ return a < 200 ? Math.abs(out - a) < 0.005 : Math.abs(ou
    A debit that came back marks its bill instead of paying it. */
 function allocBills(items, list, strict){
   list.slice().sort(function(a, b){ return a.t.d < b.t.d ? -1 : a.t.d > b.t.d ? 1 : 0; }).forEach(function(c){
-    if (!c.bounced && (!c.counts || c.b === 'everyday' || c.out <= 0)) return;
+    if (!c.bounced && (!c.counts || c.out <= 0 || (c.b === 'everyday' && !strict))) return;
     var hay = ' ' + normText(c.t.who + ' ' + (c.t.desc || '')).join(' ') + ' ';
     var named = c.item ? items.filter(function(x){ return x.name === c.item; })
       : items.filter(function(x){ return x.terms.some(function(w){ return hay.indexOf(' ' + w + ' ') > -1; }); });
@@ -364,6 +364,8 @@ function allocBills(items, list, strict){
       named = items.filter(function(x){ return x.b === c.b && (!strict || (x.left > 0.004 && amtOk(c.out, x.amount))); });
       if (strict) named = named.slice(0, 1);
     }
+    /* Counted as everyday, but it names the bill and is about its amount: it paid the bill. */
+    if (c.b === 'everyday' && !c.bounced) named = named.filter(function(x){ return x.left > 0.004 && Math.abs(c.out - x.amount) <= x.amount * 0.1; }).slice(0, 1);
     if (!named.length) return;
     if (c.bounced){ if (!named[0].bounce) named[0].bounce = { d: c.t.d, amt: c.out, id: c.t.id }; return; }
     var exact = named.filter(function(x){ return x.left > 0.004 && amtOk(c.out, x.amount); });
@@ -414,6 +416,35 @@ function billLearn(cl){
   });
   return hist;
 }
+/* Paid by hand: someone says so, because the bank does not show it (another card, cash,
+   a payee it writes differently). Per bill and month, or per step of the plan by date. */
+function handPaid(key){ return !!(tags().paid || {})[key]; }
+function billKey(x, ym){ return ym + '|' + x.name.slice(0, 60); }
+function setPaid(key, on){ SFX[on ? 'ok' : 'key'](); return tagWrite([{ paid: key, on: !!on }]); }
+/* The plan by date knows this month better than the monthly list: what it still has to
+   pay is what is open, for its amount and on its day. In the month it starts in,
+   everything else on the list was behind him when it was made: `unseen` when the bank
+   does not show it, and never late. */
+function billsByPath(items, ym){
+  var R = path(), P = PLAN.path;
+  if (!R || R.came) return items;
+  var taken = [];
+  R.steps.forEach(function(s){
+    if (s.spend || s.amount > 0 || (s.d || s.by || '').slice(0, 7) !== ym) return;
+    var amt = -s.amount, m = items.filter(function(x){
+      return taken.indexOf(x) < 0 && (x.left > 0.004 || s.done) && x.terms.some(function(w){ return (s.terms || []).indexOf(w) > -1; });
+    }).sort(function(a, b){ return Math.abs(a.amount - amt) - Math.abs(b.amount - amt); })[0];
+    if (!m){ m = { b: 'bills', name: s.name, terms: s.terms || [], once: true, paid: [], bounce: null }; items.push(m); }
+    taken.push(m);
+    m.amount = amt; m.step = s; m.left = s.done || s.hand ? 0 : cents(-s.left);
+    if (s.done && !m.paid.length) m.paid = classified().filter(function(c){ return s.ids.indexOf(c.t.id) > -1; }).map(function(c){ return { d: c.t.d, amt: c.out, id: c.t.id, k: c.t.k, full: null }; });
+  });
+  if (P.from.slice(0, 7) === ym) items.forEach(function(x){
+    if (taken.indexOf(x) > -1 || x.left <= 0.004) return;
+    if ((P.paid || []).indexOf(x.name) > -1) x.hand = true; else x.unseen = true;
+  });
+  return items;
+}
 function watch(){
   if (!PLAN || !S || !hasBank()) return null;
   var cl = classified(), day = todayStr();
@@ -423,20 +454,32 @@ function watch(){
   var cardTerms = [];
   ((PLAN.bank && PLAN.bank.rules) || []).forEach(function(r){ cardTerms = cardTerms.concat(itemTerms({ payee: r.match })); });
   var items = allocBills(billItems(ci, st, true), cl.filter(function(c){ return c.t.d >= b.first && c.t.d <= b.last; }), true);
+  items.forEach(function(x){
+    /* A bill that came a little lower than the plan has is still paid. */
+    if (!x.once && x.paid.length && x.left <= x.amount * 0.1) x.left = 0;
+  });
+  if (PLAN.path) billsByPath(items, ym);
+  items.forEach(function(x){
+    x.key = x.step ? 'step|' + x.step.id : billKey(x, ym);
+    if (x.left > 0.004 && handPaid(x.key)){ x.hand = true; x.unseen = false; }
+    if (x.step && x.step.hand) x.hand = true;
+    if (x.hand || x.unseen) x.left = 0;
+  });
   var since70 = addDays(day, -70).slice(0, 7);
   items.forEach(function(x){
     var h = (hist[x.name] || []).filter(function(e){ return e.ym < ym; }), recent = h.slice(-3);
     var days = recent.map(function(e){ return Number(e.d.slice(8)); }).sort(function(p, q){ return p - q; });
     x.day = days.length ? Math.min(lastDay, days[Math.floor((days.length - 1) / 2)]) : null;
     x.due = x.day ? ym + '-' + pad2(x.day) : null;
+    if (x.step){ x.due = x.step.d || null; x.day = x.due ? Number(x.due.slice(8)) : null; }
     x.k = recent.length ? recent[recent.length - 1].k : (x.paid[0] ? x.paid[0].k : null);
     x.done = x.left <= 0.004;
-    x.late = !x.done && !!x.due && daysFrom(x.due, day) > 2;
+    x.late = !x.done && (x.step ? !!x.step.late : !!x.due && daysFrom(x.due, day) > 2);
     x.soon = !x.done && !!x.due && daysFrom(day, x.due) >= 0 && daysFrom(day, x.due) <= 3;
     x.bounced = !x.done && !!x.bounce;
     /* The amount moved: the last payment that was wholly this bill, against the plan.
        Not for a one-off, a card bill (its fee rides on a statement), or a lump sum. */
-    var card = x.terms.some(function(w){ return cardTerms.indexOf(w) > -1; });
+    var card = x.card = x.terms.some(function(w){ return cardTerms.indexOf(w) > -1; });
     var all = (hist[x.name] || []).filter(function(e){ return e.full && e.ym >= since70; }), lf = all[all.length - 1];
     if (!x.once && !card && lf && Math.abs(lf.full - x.amount) > Math.max(1, x.amount * 0.03) && lf.full <= x.amount * 3)
       x.now = { amt: cents(lf.full), ym: lf.ym };
@@ -499,8 +542,10 @@ function watch(){
     return { key: pk, name: payeeName(payeeOf(latest.t)), amt: latest.out, d: latest.t.d, list: g };
   }).filter(Boolean).sort(function(p, q){ return q.amt - p.amt; });
 
+  var unseen = items.filter(function(x){ return x.unseen; }), all = items;
+  items = items.filter(function(x){ return !x.unseen; });
   var done = items.filter(function(x){ return x.done; });
-  var v = { label: inRange(ci) ? PLAN.months[ci].label : '', ym: ym, items: items, done: done.length,
+  var v = { all: all, unseen: unseen.filter(function(x){ return !x.card; }), label: inRange(ci) ? PLAN.months[ci].label : '', ym: ym, items: items, done: done.length,
     toGo: cents(items.reduce(function(t, x){ return t + Math.max(0, x.left); }, 0)),
     late: items.filter(function(x){ return x.late && !x.bounced; }), bounced: items.filter(function(x){ return x.bounced; }),
     short: short, topup: topup, zombies: zombies, recur: recur,
@@ -517,7 +562,7 @@ function watchWire(){
   if (!W) return null;
   var st = stAt(monthIndexOf(todayStr()), S);
   return { m: W.ym,
-    bills: W.items.map(function(x){ return { n: x.name.slice(0, 60), t: x.terms.slice(0, 8), a: x.amount, d: x.day, k: x.k, o: x.once ? 1 : 0 }; }),
+    bills: W.all.map(function(x){ return { n: x.name.slice(0, 60), t: x.terms.slice(0, 8), a: x.amount, d: x.day, k: x.k, o: x.once ? 1 : 0, p: x.done ? 1 : 0 }; }),
     pockets: PLAN.path ? [] : PLAN.flex.map(function(f){ var pa = pocketAcct(f.id); return pa ? { k: pa.a.k, n: f.label, b: Number(st[f.id]) || 0 } : null; }).filter(Boolean) };
 }
 async function postWatch(){
@@ -909,6 +954,7 @@ function tagHolds(tg, body){
     var ac = (tg.acct || {})[body.acct];
     return (ac ? ac.p : null) === body.pocket;
   }
+  if (typeof body.paid === 'string') return !!(tg.paid || {})[body.paid] === !!body.on;
   if (typeof body.payee === 'string'){
     var r = (tg.payee || {})[payeeKey(body.payee)];
     return (r ? r.b : null) === body.b;
@@ -1191,6 +1237,9 @@ function applyTag(body){
       Object.keys(ac).forEach(function(k){ if (ac[k].p === body.pocket) delete ac[k]; });
       ac[body.acct] = { p: body.pocket, by: by, at: at };
     }
+  } else if (typeof body.paid === 'string'){
+    tg.paid = tg.paid || {};
+    if (body.on) tg.paid[body.paid] = { by: by, at: at }; else delete tg.paid[body.paid];
   } else if (typeof body.payee === 'string'){
     var p = payeeKey(body.payee);
     if (body.b === null) delete tg.payee[p]; else tg.payee[p] = { b: body.b, by: by, at: at };
@@ -1211,6 +1260,7 @@ function undoFor(body){
     var was = (tg.acct || {})[body.acct];
     return { acct: body.acct, pocket: was ? was.p : null };
   }
+  if (typeof body.paid === 'string') return { paid: body.paid, on: handPaid(body.paid) };
   if (typeof body.payee === 'string'){
     var r = tg.payee[payeeKey(body.payee)];
     return { payee: body.payee, b: r ? r.b : null };
@@ -1393,14 +1443,16 @@ function navData(tk){
    that still comes in or goes out in order, and the salary at the end of it. While a
    plan has one it is the forecast; the monthly forecast further up is not used.
 
-     path: { from, start, steps:[
+     path: { from, start, through, paid:[ bill name ], steps:[
                { id, d | when, name, amount, payee, by, sub },        money in (+) or out (-)
                { id, from, to, name, amount, spend:true } ],          a budget for those days
              salary: { d, low, high, confirmed, after:[ step ] } }
 
-   With the bank on this phone it runs from today's balance: a step the bank has shown
-   is done, and what is left of a budget is what still goes out. Without it, the plan's
-   own figures stand. */
+   With the bank on this phone it runs from the plan's own start and what went in and out
+   since, so a new plan starts at nothing behind: a step the bank has shown is done, and
+   what is left of a budget is what still goes out. `through`: up to that day, only the
+   steps count, the rest was in `start` already. Where the bank's total is not what that
+   adds up to, `off` says by how much. Without the bank, the plan's own figures stand. */
 function pathCalc(P, today, bal, pays, cash){
   var live = bal !== null && bal !== undefined, used = {}, run = live ? bal : P.start, plan = P.start;
   pays = live ? pays.slice().sort(function(a, b){ return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; }) : [];
@@ -1490,12 +1542,21 @@ function path(){
   if (PATH && PATH.cl === cl && PATH.bank === BANK && PATH.man === MANUAL && PATH.s === S && PATH.plan === PLAN && PATH.day === day && PATH.sp === sp.length + '|' + SPENDS.length) return PATH.v;
   var P = PLAN.path, off = function(x){ return x.sub && (S.subs || []).indexOf(x.sub) < 0; };
   var ready = function(x){ return Object.assign({}, x, x.payee ? { terms: itemTerms(x) } : {}); };
-  var pays = (cl || []).filter(function(c){ return !c.own && !c.hidden && !c.bounced && !c.reverses && c.t.d >= P.from; }).map(function(c){
+  var steps = P.steps.filter(function(x){ return !off(x); }).map(ready);
+  var pays = (cl || []).filter(function(c){ return !c.own && c.b !== 'save' && !c.hidden && !c.bounced && !c.reverses && c.t.d >= P.from; }).map(function(c){
     return { id: c.t.id, d: c.t.d, amt: c.t.amt, words: normText(c.t.who + ' ' + (c.t.desc || '')).join(' '), everyday: c.b === 'everyday' && c.counts, atm: c.atm };
+  }).filter(function(p){
+    return !P.through || p.d > P.through || steps.some(function(x){
+      return !x.spend && (p.amt > 0) === (x.amount > 0) && (Math.abs(p.amt - x.amount) <= Math.abs(x.amount) * 0.06 || (x.terms || []).some(function(w){ return (' ' + p.words + ' ').indexOf(' ' + w + ' ') > -1; }));
+    });
   });
-  var v = pathCalc(Object.assign({}, P, { steps: P.steps.filter(function(x){ return !off(x); }).map(ready),
+  var bank = cl ? inTheBank() : null, base = bank === null ? null : cents(pays.reduce(function(t, p){ return t + p.amt; }, P.start));
+  var v = pathCalc(Object.assign({}, P, { steps: steps,
       salary: Object.assign({}, P.salary, { after: P.salary.after.filter(function(x){ return !off(x); }).map(ready) }) }),
-    day, cl ? inTheBank() : null, pays, sp.filter(function(s){ return !isIn(s); }));
+    day, base, pays, sp.filter(function(s){ return !isIn(s); }));
+  v.off = base === null || v.came ? 0 : cents(bank - base);
+  /* Paid by hand: off the list, but the money stays reserved until the bank shows it. */
+  v.steps.forEach(function(x){ if (!x.spend && x.amount < 0 && !x.done && handPaid('step|' + x.id)){ x.hand = true; x.late = false; } });
   PATH = { cl: cl, bank: BANK, man: MANUAL, s: S, plan: PLAN, day: day, sp: sp.length + '|' + SPENDS.length, v: v };
   return v;
 }
@@ -2799,7 +2860,7 @@ export {
   pinDraft, pinKey, pinSubmit, PLAN, playAnswer, pocketOfAcct, postManual, push, qDays, queueDelete,
   queueSpend, quiet, quietCheck, quietRank, quietReport, quietScan, RC_FEELS, rcChanged, rcDraft, RECALC,
   recalcCheck, recalcDue, REMOTE, resetAll, S, savingsAsk, sendAnswer, sendAsk, sendRecalc, sendStatus,
-  setCountry, setFilter, setMe, setPage, setSheet, setState, SFX, shortDate, shortOf, spendsIn, start,
-  startRecalc, store, sum, syncedAt, syncNow, tagWrite, toAnswer, todayStr, toHear, undoFor, useCode, useFix,
-  visiblePayments, watch,
+  setCountry, setFilter, setMe, setPage, setPaid, setSheet, setState, SFX, shortDate, shortOf, spendsIn,
+  start, startRecalc, store, sum, syncedAt, syncNow, tags, tagWrite, toAnswer, todayStr, toHear, undoFor,
+  useCode, useFix, visiblePayments, watch,
 };
