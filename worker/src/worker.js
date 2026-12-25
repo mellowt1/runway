@@ -56,6 +56,7 @@
 import { bankRoutes, bankSummary, syncAll, confirmManual } from './bank.js';
 import { alertRoutes, notify } from './alerts.js';
 import { quietPing, handleQuietRun } from './quiet.js';
+import { logoRoutes } from './logos.js';
 
 const ORIGINS = new Set([
   'https://mellowt1.github.io',
@@ -672,6 +673,8 @@ export default {
     if (b) return b;
     const a = await alertRoutes(request, env, url, reply);
     if (a) return a;
+    const l = await logoRoutes(request, env, url, reply);
+    if (l) return l;
 
     return json({ error: 'not found' }, request, 404);
   },

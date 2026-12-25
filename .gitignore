@@ -8,3 +8,10 @@ seed.json
 
 # npm install for the Worker bundle
 node_modules/
+
+# The page is built into index.html; this is the halfway copy.
+web/dist/
+# The logos say who gets paid. Pushed to the Worker with logos.sh, never committed.
+logos.json
+# Data for trying the app on this machine that is nobody else's business.
+*.local.mjs

@@ -1,0 +1,16 @@
+/* MU-TH-UR 6000, the live app's own values: phosphor on a dark tube, amber for what needs doing, beige keys. */
+:root {
+  color-scheme: dark;
+  --font-screen: "VT323", ui-monospace, Menlo, monospace;
+  --font-label: "Share Tech Mono", ui-monospace, Menlo, monospace;
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --t-press: 120ms; --t-move: 300ms;
+  --ground: #07130c; --deep: #04100a; --tube: #020a05; --press: #0f2416; --ink: #a8e6a1; --ink-2: #98d192; --hi: #e2f7de; --dim: #74a171; --rule: #223524; --rule-2: #4d7350;
+  --amber: #eeb868; --amber-low: rgba(238, 184, 104, 0.35); --glow: rgba(168, 230, 161, 0.3); --fill: rgba(168, 230, 161, 0.2); --focus: #6fd3ff; --on-ink: #07130c;
+  --key: #e8e3d4; --key-ink: #1c1c1a; --key-top: #fbf8ef; --key-side: #9d978a; --deck: #d8d3c4; --deck-edge: #b3ad9c; --lamp-off: #8a8577; --lamp-on: #6fbf69;
+  --veil: rgba(0, 0, 0, 0.66); --line: rgba(0, 0, 0, 0.28); --edge: rgba(0, 0, 0, 0.8);
+  --radius: 0px;
+  --background: var(--ground); --foreground: var(--ink); --card: var(--ground); --card-foreground: var(--ink); --popover: #0a170f; --popover-foreground: var(--ink);
+  --primary: var(--ink); --primary-foreground: var(--on-ink); --secondary: var(--rule); --secondary-foreground: var(--ink); --muted: var(--rule); --muted-foreground: var(--dim);
+  --accent: var(--press); --accent-foreground: var(--ink); --destructive: var(--amber); --border: var(--rule); --input: var(--rule-2); --ring: var(--focus);
+}

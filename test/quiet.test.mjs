@@ -238,10 +238,10 @@ test('morning check: no second alert about a day already told, and none at night
   } finally { net.restore(); }
 });
 
-// The page works out the same day with its own copy of the rule (index.html, quietEdge).
+// The page works out the same day with its own copy of the rule (web/src/engine.js, quietEdge).
 // It is lifted out of the page here and held against the Worker's, case by case.
 test('the page and the Worker agree on the first day the bank cannot vouch for', () => {
-  const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const html = fs.readFileSync(new URL('../web/src/engine.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const line = (re) => { const m = html.match(re); assert.ok(m, String(re)); return m[0]; };
   const src = [
     line(/^function pad2\(.*$/m), line(/^function ymd\(.*$/m), line(/^function ymdParts\(.*$/m), line(/^function addDays\(.*$/m),
@@ -296,7 +296,7 @@ function page(html) {
 }
 
 test('the page: days the bank cannot vouch for are not counted, and the scan is offered once per new day', () => {
-  const P = page(fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n'));
+  const P = page(fs.readFileSync(new URL('../web/src/engine.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n'));
   const bank = (ok, list, more) => ({ conns: [{ bank: 'ABN AMRO Bank', accounts: [Object.assign({ k: K, cur: 'EUR', ok, pend: null }, more)] }], synced: SYNC, tx: { list } });
   const quietDays = (Q) => Q.days.filter((x) => x.ok && x.q).map((x) => x.d);
 

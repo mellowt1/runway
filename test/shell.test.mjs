@@ -5,10 +5,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { stamp } from '../web/stamp.mjs';
 
 const read = (f) => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const SW = read('sw.js');
-const HTML = read('index.html');
+const HTML = read('index.html');            // what the site serves, made by `npm run build`
+const ENGINE = read('web/src/engine.js');
 const SCOPE = 'https://site.test/runway/';
 const FONT_CSS = 'https://fonts.googleapis.com/css2?family=VT323&family=Share+Tech+Mono&display=swap';
 const swVersion = (src = SW) => src.match(/^const VERSION = '([^']+)';$/m)[1];
@@ -65,18 +67,35 @@ test('one release number: sw.js and index.html carry the same one', () => {
   assert.match(v, /^\d+$/);
   const meta = HTML.match(/<meta name="runway-version" content="([^"]*)">/);
   assert.ok(meta, 'index.html has the runway-version meta tag');
-  assert.equal(meta[1], v, 'raise VERSION in sw.js and runway-version in index.html together');
+  assert.equal(meta[1], v, 'raise VERSION in sw.js and runway-version in web/index.html together, then build');
   assert.equal((HTML.match(/<meta name="runway-version"/g) || []).length, 1);
+});
+
+test('the page is one file, built from the source as it is now', () => {
+  assert.equal(HTML.match(/<meta name="runway-source" content="([^"]*)">/)?.[1], stamp(), 'the source changed: run `npm run build`');
+  // The service worker keeps this page and nothing beside it, so nothing may be loaded from beside it.
+  const out = [...HTML.replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/g, '').matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(out.filter((u) => !/^https:\/\/fonts\./.test(u)).sort(), ['icon-180.png', 'icon-192.png', 'manifest.webmanifest']);
+  assert.ok(!/<script[^>]+src=/.test(HTML));
+});
+
+test('the screens only use what the engine has', () => {
+  const dir = new URL('../web/src/', import.meta.url);
+  const files = fs.readdirSync(dir, { recursive: true }).filter((f) => /\.tsx?$/.test(f));
+  const used = new Set(files.flatMap((f) => [...fs.readFileSync(new URL(f.replaceAll('\\', '/'), dir), 'utf8').matchAll(/\bE\.([A-Za-z_]+)/g)].map((m) => m[1])));
+  const has = new Set(ENGINE.slice(ENGINE.lastIndexOf('\nexport {')).match(/[A-Za-z_]+/g));
+  assert.ok(used.size > 50);
+  assert.deepEqual([...used].filter((n) => !has.has(n)), []);
 });
 
 test('every file the service worker keeps is in the repo, and the sprite is asked for by version', () => {
   const files = SW.match(/const FILES = \[([^\]]+)\]/)[1].match(/'[^']+'/g).map((s) => s.slice(1, -1));
   assert.deepEqual(files, ['manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png']);
   for (const f of files.concat(['sounds/mother.wav'])) assert.ok(fs.existsSync(new URL('../' + f, import.meta.url)), f);
-  assert.ok(HTML.includes("'sounds/mother.wav?v=' + VERSION"), 'the page asks for the sprite of its own version');
+  assert.ok(ENGINE.includes("'sounds/mother.wav?v=' + VERSION"), 'the page asks for the sprite of its own version');
   // 884 KB of sound is no part of opening the app: asked for after load, when idle, never as the script runs.
-  assert.ok(!/^\s*fetchSprite\(\);\s*$/m.test(HTML), 'the sprite is not fetched as the script runs');
-  assert.ok(HTML.includes("window.addEventListener('load', spriteLater, { once:true })"), 'it is asked for once the page has loaded');
+  assert.ok(!/^\s*fetchSprite\(\);\s*$/m.test(ENGINE), 'the sprite is not fetched as the script runs');
+  assert.ok(ENGINE.includes("window.addEventListener('load', spriteLater, { once:true })"), 'it is asked for once the page has loaded');
   assert.ok(HTML.includes(`href="${FONT_CSS}"`), 'the font stylesheet the worker keeps is the one the page links');
 });
 

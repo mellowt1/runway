@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Runway</title>
+<meta name="description" content="What is left this month, the banks, the months ahead, and questions for MOTHER.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#07130c">
+<!-- The release number: the same one as VERSION in sw.js, raised together (see sw.js). -->
+<meta name="runway-version" content="3">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Runway">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" id="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&family=Share+Tech+Mono&display=swap">
+</head>
+<body>
+<div id="root"></div>
+<div class="mo-play" id="mo-play" role="dialog" aria-modal="true" aria-label="MOTHER answers" hidden>
+  <div class="mo-scr" id="mo-scr" aria-live="polite"></div>
+  <div class="mo-grid" id="mo-grid" aria-hidden="true" hidden></div>
+  <button class="o-key mo-go" id="mo-go" type="button"></button>
+  <button class="mo-later" id="mo-later" type="button" hidden></button>
+</div>
+<script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

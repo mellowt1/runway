@@ -16,7 +16,7 @@
  *   4. Applying re-reads the tags and refuses when a person already changed one of the
  *      payments since the question was asked.
  *
- * The page decides how each payment counts (classify() in index.html); it sends that
+ * The page decides how each payment counts (classify() in web/src/engine.js); it sends that
  * here (POST /api/clerk/:code), so the clerk sees Runway's own verdict and never
  * re-derives it. The clerk runs from the cron after a sync, never from a page request,
  * and only when there are payments it has not read.

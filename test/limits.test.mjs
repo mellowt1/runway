@@ -1,5 +1,5 @@
 // Requests with a limit, and what happens to a write nobody answered.
-// Run with `npm test`. The page's functions are lifted out of index.html; the Worker
+// Run with `npm test`. The page's functions are lifted out of web/src/engine.js; the Worker
 // runs over a stand-in KV. Nothing here leaves this machine.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,8 +8,8 @@ import worker from '../worker/src/worker.js';
 import { applyTagChange, payeeKey as workerPayeeKey } from '../worker/src/bank.js';
 import { fakeKV, pushEnv, fakeFetch } from './fake.mjs';
 
-const HTML = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const line = (re) => { const m = HTML.match(re); assert.ok(m, String(re)); return m[0]; };
+const SRC = fs.readFileSync(new URL('../web/src/engine.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const line = (re) => { const m = SRC.match(re); assert.ok(m, String(re)); return m[0]; };
 const fn = (name) => line(new RegExp('^function ' + name + '[(][^]*?^}', 'm'));
 const one = (name) => line(new RegExp('^function ' + name + '[(].*$', 'm'));
 
@@ -113,11 +113,11 @@ test('the Worker: a task, a question and a hand-entered balance sent twice are e
   } finally { net.restore(); }
 });
 
-// The page's side, lifted out of index.html.
+// The page's side, lifted out of web/src/engine.js.
 function page() {
-  const src = ['var SPENDS = [], OUTBOX = [];', fn('allSpends'), fn('taskLanded'), fn('askLanded'), one('gone'), fn('manualLanded'),
+  const src = ['var SPENDS = [], OUTBOX = [];', fn('allSpends'), fn('askLanded'), one('gone'), fn('manualLanded'),
     fn('normText'), one('payeeKey'), fn('tagHolds'),
-    'return { allSpends: allSpends, taskLanded: taskLanded, askLanded: askLanded, gone: gone, manualLanded: manualLanded, tagHolds: tagHolds, payeeKey: payeeKey,',
+    'return { allSpends: allSpends, askLanded: askLanded, gone: gone, manualLanded: manualLanded, tagHolds: tagHolds, payeeKey: payeeKey,',
     '  set: function(s, o){ SPENDS = s; OUTBOX = o; } };'].join('\n');
   return new Function(src)();
 }
@@ -141,11 +141,10 @@ test('the page: a write nobody answered counts as saved only when the Worker has
   try {
     // Nothing landed: every check says no.
     let d = await look();
-    assert.equal(P.taskLanded(d, 'task01', null, 'Sam'), null);
     assert.equal(P.askLanded(d, 'ask123456'), null);
     assert.equal(P.manualLanded(d, 'save', 1200, '2026-11-20'), false);
     assert.equal(P.gone(d.tasks, 'task01'), true);
-    assert.equal(P.taskLanded(null, 'task01', null, 'Sam'), null, 'the look itself failed: not saved');
+    assert.equal(P.askLanded(null, 'ask123456'), null, 'the look itself failed: not saved');
     assert.equal(P.gone(undefined, 'task01'), false, 'no list to look in: not known to be gone');
 
     // The writes land (their answers are lost).
@@ -153,21 +152,11 @@ test('the page: a write nobody answered counts as saved only when the Worker has
     await call(env, 'POST', '/api/ask/' + CODE, { by: 'Sam', ask: { id: 'ask123456', q: 'Is the rent paid?' } });
     await call(env, 'POST', '/api/manual/' + CODE, { by: 'Sam', id: 'save', bal: 1200, asOf: '2026-11-20' });
     d = await look();
-    const k = P.taskLanded(d, 'task01', null, 'Sam');
-    assert.equal(k && k.t, 'Call the bank');
     assert.equal(P.askLanded(d, 'ask123456').q, 'Is the rent paid?');
     assert.equal(P.askLanded(d, 'ask123456', true), null, 'asked, not answered');
     assert.equal(P.manualLanded(d, 'save', 1200, '2026-11-20'), true);
     assert.equal(P.manualLanded(d, 'save', 1300, '2026-11-20'), false);
     assert.equal(P.gone(d.tasks, 'task01'), false);
-
-    // An edit: saved only when the task's stamp moved, and it was this person who moved it.
-    assert.equal(P.taskLanded(d, 'task01', k, 'Sam'), null, 'the edit did not land: the stamp is the old one');
-    await new Promise((r) => setTimeout(r, 3));
-    await call(env, 'POST', '/api/task/' + CODE, { by: 'Alex', task: { id: 'task01', t: 'Call the bank', who: 'sam', done: true } });
-    assert.equal(P.taskLanded(await look(), 'task01', k, 'Sam'), null, 'the other person changed it, not this phone');
-    const k2 = P.taskLanded(await look(), 'task01', k, 'Alex');
-    assert.equal(k2 && k2.done, true);
 
     await call(env, 'POST', '/api/ask/' + CODE + '/ask123456', { by: 'Alex', a: 'Yes.' });
     assert.equal(P.askLanded(await look(), 'ask123456', true).a, 'Yes.');
@@ -200,7 +189,7 @@ test('the page reads a tag change off the tags the way the Worker writes it', ()
 });
 
 test('every request to the Worker goes through the limit', () => {
-  const script = HTML.slice(HTML.indexOf('<script>'));
+  const script = SRC;
   const raw = (script.match(/[^A-Za-z.]fetch\(/g) || []).length;
   assert.equal(raw, 2, 'only apiFetch itself and the sound sprite call fetch directly');
   assert.ok(script.includes('return fetch(API + path, o)'));

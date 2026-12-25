@@ -2,11 +2,11 @@
 // signal. The figures are not kept here: the page keeps its own copy of the plan, and
 // nothing sent to or from the Worker (the API) is ever touched by this file.
 //
-// VERSION is the release number of the page. The same number is in index.html
-// (<meta name="runway-version">). Every release that changes index.html, this file,
+// VERSION is the release number of the page. The same number is in web/index.html
+// (<meta name="runway-version">), and from there in index.html, which `npm run build` makes. Every release that changes index.html, this file,
 // the manifest, an icon or the sound sprite raises both by one; `npm test` fails when
 // they differ. A new number is how a phone with the app open learns there is a new one.
-const VERSION = '2';
+const VERSION = '3';
 const CACHE = 'runway-shell-v' + VERSION;
 const MARK = '<meta name="runway-version" content="' + VERSION + '">';
 const SCOPE = self.registration.scope;

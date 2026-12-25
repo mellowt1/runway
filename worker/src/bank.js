@@ -502,11 +502,14 @@ export async function backfillMonths(env, code, fresh, list) {
   await write(env, key, doc);
 }
 // A savings balance typed in on the 1st to 3rd is what the account held as the
-// previous month closed: it corrects that month's check.
+// previous month closed: it corrects that month's check. Only the savings accounts the
+// plan lists count here; a credit card's balance is typed in the same way and is not.
 export async function confirmManual(env, code, id, bal, asOf) {
   const day = Number(asOf.slice(8, 10));
   if (!(day >= 1 && day <= 3)) return;
   const key = `month:${code}`;
+  const plan = await read(env, `plan:${code}`);
+  if (!((plan && plan.bank && plan.bank.manual) || []).some((m) => m.id === id)) return;
   const doc = await read(env, key);
   const pm = prevMonth(asOf.slice(0, 7));
   if (!doc || !doc.m || !doc.m[pm]) return;

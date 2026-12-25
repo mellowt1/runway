@@ -1,0 +1,26 @@
+/* Hallmark · shape: app screen · genre: atmospheric · theme: brand (MU-TH-UR 6000, the live app's own look, kept) · redesign: full
+ * nav: the beige key deck, kept · signature: the month as a runway, one block a day, the days ahead hollow at what is left to spend · states: loading, empty, not saved, over, late, short
+ * axes: dark/pixel/chromatic-green · posture: one phosphor, amber only for what needs doing · contrast: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: H, one figure and one picture lead; the rest is a grid of keys or rows */
+/* waive 54, 67, 64: capitals, tracking and monospace are the film's terminal, asked for by the owner */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "./tokens.css";
+@import "./app.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: var(--font-label);
+  --font-heading: var(--font-screen);
+  --color-background: var(--background); --color-foreground: var(--foreground);
+  --color-card: var(--card); --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover); --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary); --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary); --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted); --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent); --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive); --color-border: var(--border); --color-input: var(--input); --color-ring: var(--ring);
+  --radius-sm: 0px; --radius-md: 0px; --radius-lg: 0px; --radius-xl: 0px;
+}

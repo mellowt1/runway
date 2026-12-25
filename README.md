@@ -1,6 +1,6 @@
 # Runway
 
-A phone-first page for one person: what is left this month, the forecast for the months ahead, their bank synced through Enable Banking, the tasks still to do, and MOTHER, a terminal where one of the two asks a question and the other answers. One person moves the sliders; the other sees the result on their own phone within a few seconds.
+A phone-first page for one person: what is left this month, the forecast for the months ahead, their bank synced through Enable Banking, and MOTHER, a terminal where one of the two asks a question and the other answers. One person moves the sliders; the other sees the result on their own phone within a few seconds.
 
 **No figures live in this repo.** The app ships empty and loads everything from the Worker using the code in the link, so the repo can be public without showing anyone's balance, salary or debts.
 
@@ -10,8 +10,8 @@ Each code holds three things in KV:
 
 | | written by | what it is |
 |---|---|---|
-| `plan` | the owner, with the admin token | balances, fixed costs, loans, subscriptions, the tasks, the debt list |
-| `state` | the app, by whoever opens it | food / going out / misc, which subscriptions are kept, the assumed salary, which month the gemeente lands in, ticked tasks |
+| `plan` | the owner, with the admin token | balances, fixed costs, loans, subscriptions, the debt list |
+| `state` | the app, by whoever opens it | food / going out / misc, which subscriptions are kept, the assumed salary, which month the gemeente lands in |
 | `spends` | the app, one entry per logged purchase or money in | date, category, amount, an optional note, and who logged it; money in (a repayment, a transfer) carries `dir: "in"`, adds to that month's money and goes into the forecast |
 
 The app renders `plan` with `state` laid over it. "Back to the plan" deletes `state` and everything returns to the owner's figures. It never touches `spends`: those are facts, state is what-ifs. Spends live in their own document so a slider moved on a stale page (state is last-writer-wins) cannot erase them.
@@ -22,9 +22,10 @@ Optional. Once connected, Runway reads the balance and booked payments of the re
 
 - **A PIN guards it.** Plan and state still need only the link; the bank needs a device key, which a phone gets by entering the PIN once. The first phone chooses the PIN. Five wrong tries lock it for a day. `DELETE /api/pin/<code>` with the admin token clears it.
 - **Buckets.** Every payment is everyday, bills, debt payments or a one-off. Payees matching the plan's `fixed` and `subs` are bills, `loans` are debt (an item's optional `payee` field names the payee), `bank.rules` in the plan come first, and a person's choice in the app ("this payment only" or "every payment to this payee") beats all of them. Money moved between two connected accounts is paired and never counted.
-- **What it changes.** Everyday payments count against the month's budget together with cash (the spend log becomes "Cash"). One-offs move the forecast. The Month page shows the four buckets, planned against actual.
+- **What it changes.** Everyday payments count against the month's budget together with cash (the spend log becomes "Cash"). One-offs move the forecast. Every month (under Bank) shows the four buckets, planned against actual.
 - **Bills.** The Bills screen lists this month's bills as paid, coming or late. Each bill's usual day and account are learned from the last three months of payments. It also flags debits that came back, accounts too low for the next three days of bills, pockets not topped up, cancelled subscriptions still charging, payments that repeat without being in the plan, and bills whose amount changed. The page sends that schedule to the Worker, and every sync alerts on the same rules (`worker/src/watch.js`). None of it touches the forecast.
 - **Money clerk.** After a sync, the Worker sends the payments it has not read yet, with the plan and how Runway counts each one, to Claude (`worker/src/clerk.js`, needs the secret `ANTHROPIC_API_KEY`). Claude asks about the ones that look counted wrong, in MOTHER, with up to three answers. Each answer is a change a person could make by hand (one payment's bucket, every payment to a payee, not spending), and the Worker applies it only when someone taps it. Code checks every question against the payments it was shown, a question is never asked twice, and an answer is refused when someone changed those payments by hand in the meantime. A payment someone pays back goes in **Paid back**, which counts nowhere. The clerk runs from the cron only, at most every two hours, and only when there are payments it has not read.
+- **Typed-in balances.** `bank.manual` in the plan lists savings kept outside the connected banks; they count in the total. `bank.cards` lists credit cards (`id`, `name`, `bank`): a card balance is money to pay, so it never counts in the bank total or the forecast.
 - **Documents.** `pin:<code>`, `bank:<code>` (connections, balances), `banktx:<code>` (payments), `tags:<code>` (what people changed), `watch:<code>` (the bills schedule and which alerts went out), `clerk:<code>` (how the page counts recent payments, which ones the clerk has read, its questions). See the header of `worker/src/bank.js`.
 
 ### Setting it up
@@ -35,7 +36,7 @@ Optional. Once connected, Runway reads the balance and booked payments of the re
    npx wrangler secret put EB_APP_ID
    npx wrangler secret put EB_PRIVATE_KEY     (paste the whole .pem)
    ```
-3. Deploy the Worker (`npm run ship`; a push does not deploy it), then open Runway, Today → Connect the bank.
+3. Deploy the Worker (`npm run ship`; a push does not deploy it), then open Runway, Bank → Connect a bank.
 
 ## The link
 
@@ -59,8 +60,13 @@ https://mellowt1.github.io/runway/?c=<code>&me=<first name>
    RUNWAY_ADMIN_TOKEN=... ./seed.sh <code>
    ```
    `seed.json` is gitignored. Keep it somewhere outside the repo once you have pushed it.
+5. **The logos** (optional) — whose logo stands beside a bill says who gets paid, so the pictures live on the Worker too (`worker/src/logos.js` has the shape). Put them in `logos.json`, also gitignored, then:
+   ```
+   RUNWAY_ADMIN_TOKEN=... ./logos.sh <code>
+   ```
+   Without a logo a bill shows its first letter.
 
-If the Worker lives somewhere other than `runway.paul-o-a04.workers.dev`, add `&api=https://…` to the link, or change the default at the top of the script in `index.html`.
+If the Worker lives somewhere other than `runway.paul-o-a04.workers.dev`, add `&api=https://…` to the link, or change the default at the top of `web/src/engine.js` and build the page.
 
 ## How the live part works
 
@@ -75,11 +81,26 @@ See `seed.example.json`. A few fields carry weight:
 - `months` — the whole forecast is driven by this list. Add a month and every screen follows.
 - `salary.from` and `extras[].from` — the month an amount starts counting, using a `months` key.
 - `bridge` — who covers a month below zero (`month`), up to how much (`max`), and the words used for it. The forecast adds only what brings that month back to zero; any month still below zero is shown as not covered.
-- `flex` — the sliders on the Adjust sheet. Each needs `min`, `max`, `step` and `plan`.
+- `flex` — the budgets on the What if menu. Each needs `min`, `max`, `step` and `plan`.
 
 ## A note on the figures
 
 Negative balances are never the headline and are never red. The forecast leads with where the money ends up, and the months below zero are drawn as a bridged stretch with the name of whoever covers them. The real figures stay visible in the month list, in grey. That is deliberate — see the `bridge` field.
+
+## The page
+
+The source is in `web/` (React, Vite). `index.html` at the root is made from it: one file with everything in it, which is what GitHub Pages serves. Never edit it by hand.
+
+```
+npm --prefix web install     once
+npm run build                makes index.html; commit it with the source
+```
+
+- `web/src/engine.js` — the maths, the bank rules, saving and polling, the PIN, month-end, the sounds. No markup.
+- `web/src/screens/`, `sheets.tsx`, `ui.tsx` — what is on screen. They read the engine and never keep figures of their own.
+- `web/src/voyage.ts`, `nostromo.ts` — the scene on Forecast.
+
+A release raises the version in `web/index.html` and `sw.js` by one. `npm test` fails when the two differ, or when `index.html` was not built from the source as it is now.
 
 ## Tests and deploying
 
@@ -93,7 +114,8 @@ There is no CI, and the Worker is deployed by hand, so `npm run ship` is the gat
 ## Local
 
 ```
-python3 -m http.server 8080
+npm --prefix web run try     the built page with the real Worker code, on this machine only, with made-up money
+npm --prefix web run taps    taps through every screen on two phones and checks what the Worker kept
 ```
 
-Open `http://localhost:8080/?c=<code>&api=https://runway.paul-o-a04.workers.dev`. The Worker allows `localhost:8080` as an origin.
+`try` prints the address to open; the PIN is 1234. `taps` needs Playwright: set `PLAYWRIGHT` to the `package.json` of a project that has it. Add `-- webkit` for Safari's engine, or `-- <word>` for one part.
