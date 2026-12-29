@@ -27,21 +27,22 @@ function needs(nav: Nav) {
 
 
 export function Today({ nav }: { nav: Nav }) {
-  const way = E.path(); if (way && !way.came && way.phase) return <TodayWay nav={nav} R={way} />
+  const way = E.path(); if (way && !way.came) return <TodayWay nav={nav} R={way} />
   return <TodayMonth nav={nav} />
 }
 const Head = ({ nav, big, line, over }: { nav: Nav; big: string; line: React.ReactNode; over: boolean }) => { const sent = E.sendStatus(); return <header><div className="top"><h1>{new Date().toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}</h1>
     <button type="button" className="textlink" onClick={() => nav.open({ k: "sound" })}>{SFX.isOn() ? "■" : "□"} Sound</button></div>
   <div className="lead"><Big cursor className={over ? "over" : ""}>{big}</Big><p className="line ty">{line}</p></div>
   {sent && <p className={`sm pt-2 ${sent.warn ? "sig" : "dim"}`} role="status">{sent.text}</p>}</header> }
-/** Today on the way to the salary: the budget of these days, and the next payments of the plan. */
+/** Today on the way to the salary: the budget of these days, and the next payments of the plan.
+    After the last budget it says what is left on the day of the salary. */
 function TodayWay({ nav, R }: { nav: Nav; R: any }) {
-  const locked = E.BANKINFO.conns > 0 && !E.bankKey, p = R.phase, open = R.steps.filter((x: any) => !x.done && !x.hand && !x.spend), n = open.length, next = open.filter((x: any) => x.amount < 0).slice(0, 3), over = p.rest < 0, Q = E.quiet(), { l: top, fx } = needs(nav), days = `${p.days} ${p.days === 1 ? "day" : "days"}`, bills = billNeeds()
+  const locked = E.BANKINFO.conns > 0 && !E.bankKey, p = R.phase, open = R.steps.filter((x: any) => !x.done && !x.hand && !x.spend), n = open.length, next = open.filter((x: any) => x.amount < 0).slice(0, 3), over = (p ? p.rest : R.end) < 0, Q = E.quiet(), { l: top, fx } = needs(nav), days = p && `${p.days} ${p.days === 1 ? "day" : "days"}`, bills = billNeeds()
   useEffect(() => { SFX.alert(!!fx); return () => SFX.alert(false) }, [!!fx])
   return <div className="screen now">
-    <Head nav={nav} over={over && !locked} big={locked ? "Locked" : eur(Math.abs(p.rest))} line={locked ? "The PIN shows what is left." : over ? <>over in {p.name}, {days} to go</> : <>{p.short ?? p.name} for {days}. <b>{eurAuto(E.cents(p.rest / Math.max(1, p.days)))} a day</b></>} />
+    <Head nav={nav} over={over && !locked} big={locked ? "Locked" : eur(Math.abs(p ? p.rest : R.end))} line={locked ? "The PIN shows what is left." : !p ? <>{over ? "short" : "left"} on {E.shortDate(R.salary.d)}</> : over ? <>over in {p.name}, {days} to go</> : <>{p.short ?? p.name} for {days}. <b>{eurAuto(E.cents(p.rest / Math.max(1, p.days)))} a day</b></>} />
     {top.length > 0 && <div className="panel">{top.map((x) => x.calm ? <Row key={x.t} title={x.t} onClick={x.go} /> : <Need key={x.t} title={x.t} onClick={x.go} />)}</div>}
-    {!locked && <div className="tanks ty">{R.steps.filter((x: any) => x.spend).map((x: any) => <button key={x.id} type="button" className={`cell ${x.id === p.id ? "" : "rest"}`} onClick={() => nav.open({ k: "phase", id: x.id })} aria-label={`${x.name}, ${stepDay(x)}: ${E.fmtLeft(x.rest)} left of ${eur(x.budget)}`}>
+    {!locked && p && <div className="tanks ty">{R.steps.filter((x: any) => x.spend).map((x: any) => <button key={x.id} type="button" className={`cell ${x.id === p.id ? "" : "rest"}`} onClick={() => nav.open({ k: "phase", id: x.id })} aria-label={`${x.name}, ${stepDay(x)}: ${E.fmtLeft(x.rest)} left of ${eur(x.budget)}`}>
       <span className="name">{x.name}</span><M className={x.rest < 0 ? "warn" : ""}>{eur(x.rest)}</M><span className="of">{x.id === p.id ? `to ${E.shortDate(x.to)}` : `from ${E.shortDate(x.from)}`}</span>
       <span className="tank" aria-hidden><i style={{ "--v": Math.max(0, Math.min(1, x.rest / x.budget)) } as any} /></span></button>)}</div>}
     {!locked && <Sec title="Coming up" side={<button type="button" className="textlink" onClick={() => nav.open({ k: "days" })}>All {n} ›</button>}>
