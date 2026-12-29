@@ -34,7 +34,7 @@ button.row:active, .cell:active { background: var(--press); } @media (hover: hov
 .need { border: 2px solid var(--amber); padding: 9px 10px 7px; color: var(--amber); text-shadow: 0 0 7px var(--amber-low); } .need + .need { border-top: 0; } .need .t { position: relative; padding-left: 24px; } .need .tri { position: absolute; left: 0; } .need small { color: var(--ink-2); padding-left: 24px; } .need .leader { border-color: var(--amber-low); }
 
 /* Pockets, and the money keys: one surface cut by lines */
-.tanks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; background: var(--rule); border: 2px solid var(--rule); } .tanks.n2, .tanks.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tanks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; background: var(--rule); border: 2px solid var(--rule); } .tanks.n1 { grid-template-columns: minmax(0, 1fr); } .tanks.n2, .tanks.n4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .cell { position: relative; display: grid; align-content: start; gap: 5px; min-height: 84px; padding: 9px 10px 14px; text-align: center; background: var(--ground); } .cell .name, .cell .of { font: 400 13px/1.2 var(--font-label); letter-spacing: 0.05em; color: var(--dim); } .cell .m { font-size: 34px; line-height: 0.85; } .cell .warn { color: var(--amber); }
 /* the last letter carries its spacing too: pull it back so the words sit in the true middle */
 .cell .name, .cell .of { margin-right: -0.05em; }
