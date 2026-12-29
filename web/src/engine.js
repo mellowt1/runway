@@ -1124,7 +1124,7 @@ function classify(t){
   return c;
 }
 function classified(){
-  if (!CL){ CL = txList().map(classify); markBounces(CL); }
+  if (!CL){ CL = txList().map(classify); markBounces(CL); markMoves(CL); }
   return CL;
 }
 /* A direct debit that came back: the same amount booked back onto the same account
@@ -1145,6 +1145,22 @@ function markBounces(list){
     })[0];
     if (!db) return;
     db.bounced = cr.t.id; db.counts = false; cr.reverses = db.t.id;
+  });
+}
+/* Someone said "savings" of both halves of one transfer between two connected accounts
+   (the bank took days over it, so the Worker did not pair them). That money never was in
+   savings: neither half may move the typed-in balance. A payment that names the savings
+   account itself is never one of these. */
+function markMoves(list){
+  var said = list.filter(function(c){ return c.b === 'save' && c.src !== 'auto' && !c.own && !c.hidden && !toSavingsAcct(c.t); });
+  said.forEach(function(d){
+    if (!(d.t.amt < 0)) return;
+    var cr = said.filter(function(c){
+      if (!(c.t.amt > 0) || c.moved || c.t.k === d.t.k || Math.round(c.t.amt * 100) !== Math.round(-d.t.amt * 100)) return false;
+      var g = daysFrom(d.t.d, c.t.d);
+      return g >= 0 && g <= 7;
+    })[0];
+    if (cr) d.moved = cr.moved = true;
   });
 }
 /* The pockets: an account (by key) that holds the money for one everyday budget.
@@ -1194,7 +1210,7 @@ function savingsMoves(m, until){
   if (!hasBank() || !m.asOf) return 0;
   var bank = String(m.bank || '').toLowerCase();
   return cents(classified().reduce(function(t, c){
-    if (c.b !== 'save' || c.own || c.hidden || c.t.d <= m.asOf || (until && c.t.d > until)) return t;
+    if (c.b !== 'save' || c.own || c.moved || c.hidden || c.t.d <= m.asOf || (until && c.t.d > until)) return t;
     var a = accountOf(c.t.k);
     if (bank && (!a || bankShort(a.bank).toLowerCase().indexOf(bankShort(bank).toLowerCase()) !== 0)) return t;
     return t - c.t.amt;

@@ -114,3 +114,15 @@ test('the Worker: a bill can be called paid and open again, and is then no longe
   const left = billsLeft([{ n: 'Gym', t: ['gym'], a: 30, p: 1 }, { n: 'Rent', t: ['landlord'], a: 700 }], [], '2030-03', new Set());
   assert.deepEqual(left.map((x) => x.left), [0, 700]);
 });
+
+test('savings: a transfer between two connected accounts, both halves called savings, moves nothing', () => {
+  const f = new Function('PLAN', ['pad2', 'ymd', 'ymdParts', 'addDays', 'daysFrom', 'toSavingsAcct', 'markMoves'].map(fn).join('\n') + '\nreturn markMoves;')({ bank: { manual: [{ iban: 'NL00TEST0000000001' }] } });
+  const row = (k, d, amt, src = 'tag', desc = '') => ({ b: 'save', src, t: { k, d, amt, desc } });
+  const moved = (...l) => { f(l); return l.map((c) => !!c.moved); };
+  assert.deepEqual(moved(row('b', '2030-03-04', 900), row('a', '2030-03-01', -900)), [true, true], 'three days on the way');
+  assert.deepEqual(moved(row('a', '2030-03-01', -900), row('b', '2030-03-04', 900), row('b', '2030-03-05', 900)), [true, true, false], 'one half pairs once');
+  assert.deepEqual(moved(row('a', '2030-03-01', -900), row('a', '2030-03-04', 900)), [false, false], 'out to savings and back on one account');
+  assert.deepEqual(moved(row('a', '2030-03-01', -900, 'tag', 'IBAN: NL00TEST0000000001'), row('b', '2030-03-04', 900)), [false, false], 'the savings account itself');
+  assert.deepEqual(moved(row('a', '2030-03-01', -900, 'auto'), row('b', '2030-03-04', 900)), [false, false], 'only what a person said');
+  assert.deepEqual(moved(row('a', '2030-03-01', -900), row('b', '2030-03-12', 900)), [false, false], 'too far apart');
+});
